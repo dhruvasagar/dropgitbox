@@ -14,8 +14,10 @@
 #                       where man finds it: /usr/local/share/man/man1 or
 #                       ~/.local/share/man/man1)
 #   --service           install and start the per-user sync daemon
-#                       (systemd user unit on Linux, launchd agent on macOS)
-#   --server            set up this machine as a server node: system service,
+#                       (systemd user unit on Linux, launchd agent on macOS);
+#                       the same as `dropgitbox service install client` afterwards
+#   --server            set up this machine as a server node (`dropgitbox service
+#                       install server`): system service,
 #                       /etc/dropgitbox/config.toml, data in /var/lib/dropgitbox
 #   --public-url URL    with --server: the URL devices use to reach it
 #
@@ -131,8 +133,15 @@ esac
 command -v git >/dev/null 2>&1 || say "WARNING: git is not installed; dropgitbox needs it (git 2.28+)."
 
 # ---- client service ---------------------------------------------------------
+# Releases since v0.3.0 install their services themselves; the shell code
+# below each call is for older ones.
+has_service_cmd() { "$BIN_DIR/dropgitbox" --help 2>/dev/null | grep -q '^  service '; }
+
 if [ "$SERVICE" = 1 ]; then
-	if [ "$os" = linux ]; then
+	if has_service_cmd; then
+		# Writes the unit (Linux) or agent (macOS) for this binary and starts it.
+		"$BIN_DIR/dropgitbox" service install client || err "could not install the sync daemon service"
+	elif [ "$os" = linux ]; then
 		need systemctl
 		unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 		mkdir -p "$unit_dir"
@@ -157,7 +166,15 @@ if [ "$SERVICE" = 1 ]; then
 fi
 
 # ---- server node ------------------------------------------------------------
-if [ "$SERVER" = 1 ]; then
+if [ "$SERVER" = 1 ] && has_service_cmd; then
+	# Writes /etc/dropgitbox/config.toml if missing, and the system unit.
+	if [ -n "$PUBLIC_URL" ]; then
+		"$BIN_DIR/dropgitbox" service install server --public-url "$PUBLIC_URL" ||
+			err "could not install the server service"
+	else
+		"$BIN_DIR/dropgitbox" service install server || err "could not install the server service"
+	fi
+elif [ "$SERVER" = 1 ]; then
 	mkdir -p /etc/dropgitbox
 	if [ ! -f /etc/dropgitbox/config.toml ]; then
 		install -m 0644 "$tmp/x/packaging/config.server.toml" /etc/dropgitbox/config.toml
@@ -184,6 +201,6 @@ if [ "$SERVICE" = 0 ] && [ "$SERVER" = 0 ]; then
 	say ""
 	say "Next steps:"
 	say "  server node:   sudo sh install.sh --server   (or see the README)"
-	say "  client device: dropgitbox join <invite>; dropgitbox setup --repo NAME --dir ~/NAME"
-	say "                 then re-run with --service, or run: dropgitbox watch"
+	say "  client device: dropgitbox join <invite>; dropgitbox repo add NAME ~/NAME"
+	say "                 dropgitbox service install client   (keeps syncing from login on)"
 fi

@@ -7,10 +7,13 @@ New here? Read [how it works](how-it-works.md), then try the
 
 - [Deployment](deployment.md): install the server and make it reachable
   (Tailscale, a reverse proxy, TLS), and harden it for the internet.
-- [Running the server](server.md): settings, data and backups, inviting,
-  checking on and revoking devices, monitoring, the HTTP API.
-- [Using a device](devices.md): joining, choosing folders, the sync
-  daemon, status, tokens, moving and removing folders.
+- [Running the server](server.md): the server service, settings, data and
+  backups, inviting, checking on and revoking devices, deleting repos,
+  monitoring, the HTTP API.
+- [Setting up a device](client-setup.md): install, join, choose repos,
+  and run the sync daemon as a service (systemd or launchd), step by step.
+- [Using a device](devices.md): joining, choosing repos, the sync
+  daemon, status, tokens, moving repos and stopping syncing them.
 
 **Day to day**
 

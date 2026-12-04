@@ -1,6 +1,6 @@
 # History and restoring
 
-Every change in a synced folder becomes a commit before it is synced, so
+Every change in a synced repo becomes a commit before it is synced, so
 each device, and the server, holds every version of every file. Nothing
 dropgitbox does ever removes a version: restoring, resolving conflicts and
 deleting files all add new commits.
@@ -26,7 +26,7 @@ dropgitbox log notes/todo.md
 dropgitbox log -n 100 photos/
 ```
 
-Run `log` inside the folder, or point at it with `--dir`.
+Run `log` inside the repo, or point at it with `--dir`.
 
 ## Bringing back an old version
 
@@ -51,12 +51,12 @@ dropgitbox log notes/old-idea.md      # the newest entry is the deletion, say 9c
 dropgitbox restore --rev 9c0d2e1^ notes/old-idea.md
 ```
 
-`restore` refuses while the folder is paused on a conflict. Resolve that
+`restore` refuses while the repo is paused on a conflict. Resolve that
 first (see [conflicts](conflicts.md)).
 
 ## Using git directly
 
-Every synced folder is an ordinary git repository, so every git tool works
+Every synced repo is an ordinary git repository, so every git tool works
 on it. Commands that only read are always safe:
 
 ```sh
@@ -72,7 +72,7 @@ Leave committing, merging and pushing to dropgitbox. If you do commit by
 hand, that's fine: the next sync pushes it. The server refuses any push
 that would rewrite or delete history, so mistakes can't spread there.
 
-To get a folder's history somewhere dropgitbox isn't installed, clone it
+To get a repo's history somewhere dropgitbox isn't installed, clone it
 from the server with plain git and a device token:
 
 ```sh
@@ -85,7 +85,7 @@ its own (`dropgitbox device add archive`) that you can revoke later.
 ## History is kept forever
 
 The upside of keeping everything is that nothing is ever lost. The
-downside is size: a folder takes the space of every version of every file
+downside is size: a repo takes the space of every version of every file
 it ever held, on every device and on the server. Large or frequently
 changing binary files make the history grow quickly. See
 [limitations](how-it-works.md#limitations).

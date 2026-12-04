@@ -36,7 +36,7 @@ func CheckNesting(ctx context.Context, dir string) error {
 
 	for p := filepath.Dir(dir); ; p = filepath.Dir(p) {
 		if isSyncedFolder(ctx, p) {
-			return fmt.Errorf("%w: %s is inside the synced folder %s.\n"+
+			return fmt.Errorf("%w: %s is inside %s, the directory of a synced repo.\n"+
 				"Sync it as part of %s instead, or move it outside", ErrNested, dir, p, p)
 		}
 		if parent := filepath.Dir(p); parent == p {
@@ -88,7 +88,7 @@ func CheckNesting(ctx context.Context, dir string) error {
 			list += ", …"
 		}
 		return fmt.Errorf("%w: %s contains git repositories (%s).\n"+
-			"Their files would not be synced. Move them out of the folder, or delete their .git if you don't need it",
+			"Their files would not be synced. Move them out of the directory, or delete their .git if you don't need it",
 			ErrNested, dir, list)
 	}
 	return nil

@@ -9,23 +9,24 @@ HTTP(S), so only the server has to be reachable (see
                  ┌──────────────────────────────┐
                  │ server node                  │
    laptop ─────► │ dropgitbox server            │ ◄───── desktop
-                 │ one bare git repo per folder │
+                 │ one bare git repo per repo   │
    work machine► │ HTTPS (or a VPN/tailnet)     │ ◄───── another device
                  └──────────────────────────────┘
 ```
 
-Each synced folder is an ordinary git repository on every device, with a
-matching bare repository on the server. One server can hold any number of
-folders, and each device chooses which of them to sync.
+Each synced repo is an ordinary git repository in a directory on every
+device, with a matching bare repository on the server. One server can hold
+any number of repos, and each device chooses which of them to sync.
 
 ## The server
 
-`dropgitbox server` keeps one bare git repository per folder in its data
+`dropgitbox server` keeps one bare git repository per repo in its data
 directory. It serves git's smart HTTP protocol through `git http-backend`,
-and runs a small API beside it to list and create repositories and to
-collect status reports from devices.
+and runs a small API beside it to list and create repos and to collect
+status reports from devices. Deleting a repo isn't part of the API: it's
+done on the server node itself, with `repo delete`.
 
-After every push, the server tells every device subscribed to that folder,
+After every push, the server tells every device subscribed to that repo,
 over a [Server-Sent Events](https://developer.mozilla.org/docs/Web/API/Server-sent_events)
 stream. Devices therefore learn about changes within moments, instead of
 polling. Each stream carries a heartbeat every 25 seconds, which also
@@ -39,8 +40,8 @@ append-only.
 
 ## The sync cycle
 
-The daemon, `dropgitbox watch`, watches every configured folder
-recursively. A folder is synced:
+The daemon, `dropgitbox watch`, watches every configured repo's directory
+recursively. A repo is synced:
 
 - when its files change, once it has been quiet for 2 seconds
   (`client.debounce`). During continuous writes, a change waits at most
@@ -65,7 +66,7 @@ Each sync does the same three steps:
 3. **Push.** If another device pushed in the meantime, fetch, merge and
    try again, up to 5 times.
 
-If the merge can't combine the two sides, syncing that folder **pauses**
+If the merge can't combine the two sides, syncing that repo **pauses**
 until you resolve the conflict. See [conflicts](conflicts.md).
 
 Each sync's outcome (in sync, paused on a conflict, or failed) is reported
@@ -80,37 +81,37 @@ the next sync merges and pushes everything. After 10 minutes of failing
 (`notify.offline_after`), the daemon tells you the device is offline, so
 short network blips stay quiet. See [notifications](notifications.md).
 
-## Several folders
+## Several repos
 
-One daemon syncs every folder listed in the config, each with its own
-repository, history and state. A conflict or error in one folder doesn't
-affect the others. A repository can live at a different path on each
-device. Folders added with `setup`, or removed from the config, start or
-stop syncing within a couple of seconds, without a restart. See
+One daemon syncs every repo listed in the config, each with its own
+history and state. A conflict or error in one repo doesn't affect the
+others. A repo can live in a different directory on each device. Repos
+added with `repo add`, or removed from the config, start or stop syncing
+within a couple of seconds, without a restart. See
 [using a device](devices.md).
 
-## What's in a synced folder
+## What's in a synced repo's directory
 
-Each folder contains a normal `.git` directory, on the branch `main`. Its
+Each repo's directory contains a normal `.git` directory, on the branch `main`. Its
 git config records the server, repository and device name
 (`dropgitbox.server`, `dropgitbox.repo`, `dropgitbox.device`), and an
 `origin` remote pointing at the server.
 
 The device token normally lives only in the config directory
-(`~/.config/dropgitbox/token`), shared by all folders, so re-joining with a
-new token updates them all at once. A token given to `setup` with
-`--token` or `$DROPGITBOX_TOKEN` is kept for that folder alone, in
+(`~/.config/dropgitbox/token`), shared by all repos, so re-joining with a
+new token updates them all at once. A token given to `repo add` with
+`--token` or `$DROPGITBOX_TOKEN` is kept for that repo alone, in
 `.git/dropgitbox-token` (mode 0600). Either way, git gets the token from
 dropgitbox through the environment, never in a URL, `.git/config` or a
 command line.
 
-Editor and OS clutter is never synced. `setup` adds these patterns to
+Editor and OS clutter is never synced. `repo add` adds these patterns to
 `.git/info/exclude`, which applies only on that device: `.DS_Store`,
 `Thumbs.db`, `desktop.ini`, `*.swp`, `*.swx`, `*~`, `.#*`, `~$*`,
 `*.crdownload` and `*.part`. To ignore more, add them there, or to a
-`.gitignore` in the folder, which itself syncs to every device.
+`.gitignore` in the repo, which itself syncs to every device.
 
-Because it's plain git, every git tool works on a synced folder. See
+Because it's plain git, every git tool works on a synced repo. See
 [history](history.md#using-git-directly).
 
 ## Limitations
@@ -119,14 +120,15 @@ Because it's plain git, every git tool works on a synced folder. See
   in full, on every device. That is the point, but it makes dropgitbox a
   poor fit for large media. Git LFS support would be the natural next step.
 - **Empty directories** are not synced, because git does not track them.
-- **No git repositories inside a synced folder, and no synced folders
-  inside one another.** Git can record a repository inside another only as
-  a pointer to a commit, not as files, so those files would silently not
-  sync. `setup` refuses such folders, and a sync stops the folder if a
-  repository appears inside it later. A git repository *around* the folder,
-  such as a dotfiles repository at `~/.git`, is fine.
-- **Single user.** Every device can read and write every folder on the
-  server. There are no per-folder permissions.
+- **No git repositories inside a synced repo's directory, and no synced
+  repos inside one another.** Git can record a repository inside another
+  only as a pointer to a commit, not as files, so those files would
+  silently not sync. `repo add` refuses such directories, and a sync stops
+  the repo if a git repository appears inside it later. A git repository
+  *around* the directory, such as a dotfiles repository at `~/.git`, is
+  fine.
+- **Single user.** Every device can read and write every repo on the
+  server. There are no per-repo permissions.
 - **Binary-file conflicts** have no markers to edit: you pick one side. See
   [conflicts](conflicts.md#binary-files).
 - **Windows** is not supported yet.

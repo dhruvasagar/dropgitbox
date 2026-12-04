@@ -7,18 +7,22 @@ firewall bans, see [hardening a public server](deployment.md#4-hardening-a-publi
 ## The model
 
 dropgitbox is for **one person with several devices**. Every registered
-device can read and write every folder on the server; there are no
-per-folder permissions. Each device has its own token, so a lost or
+device can read and write every repo on the server; there are no
+per-repo permissions. Each device has its own token, so a lost or
 compromised device can be cut off without touching the others.
 
 History can't be destroyed through the server, so even a compromised
 device can only add commits: every earlier version stays recoverable.
+Nor can a device delete a repo: there is no API for it. Deleting one
+(`repo delete`) works only on the server node itself, on its data
+directory, and moves the repo to a trash directory unless told to
+`--purge` it.
 
 ## Authentication
 
 - **Every route except `/healthz` requires a valid token.** This is checked
   before anything else, so without a token you can't even learn which
-  folders exist.
+  repos exist.
 - **Device tokens** are 256-bit random values, stored on the server only as
   SHA-256 hashes. An optional shared token (`server.token_file`) must be at
   least 24 characters; per-device tokens are better, because they can be
@@ -63,7 +67,8 @@ force-pushes (`receive.denyNonFastForwards`) and branch deletion
 
 ## The packaged service
 
-The systemd unit runs the server as an ephemeral, unprivileged user
+The systemd unit (from the package, or written by
+`dropgitbox service install server`) runs the server as an ephemeral, unprivileged user
 (`DynamicUser=`), with a read-only view of the system, no access to home
 directories, and no capabilities. A TLS key can be passed in with
 `LoadCredential=`, so it stays readable only by root on disk; see the
@@ -75,8 +80,8 @@ comments in `dropgitbox-server.service`.
   that other users can read.
 - git gets the token through the environment, never in a URL,
   `.git/config` or a command line, so it doesn't show up in process
-  listings or in the folder.
-- `join` and `setup` warn when a server URL uses plain `http://`, which
+  listings or in the repo.
+- `join` and `repo add` warn when a server URL uses plain `http://`, which
   sends the token and files unencrypted.
 - The daemon's control socket is mode 0600, in a 0700 directory owned by
   you.

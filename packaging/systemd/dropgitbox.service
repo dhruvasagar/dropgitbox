@@ -1,10 +1,11 @@
-# Per-user sync daemon. Enable with:
+# Per-user sync daemon. `dropgitbox service install` sets it up, or enable
+# the packaged unit with:
 #   systemctl --user enable --now dropgitbox
 # To keep syncing while logged out (e.g. on a headless machine):
 #   sudo loginctl enable-linger $USER
 [Unit]
 Description=dropgitbox sync daemon
-Documentation=https://github.com/dhruvasagar/dropgitbox
+Documentation=https://github.com/dhruvasagar/dropgitbox/blob/main/docs/client-setup.md
 After=network-online.target
 Wants=network-online.target
 

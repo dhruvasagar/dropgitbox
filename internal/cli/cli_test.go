@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -106,6 +107,19 @@ func TestUsageErrors(t *testing.T) {
 		{"stauts", `unknown command "stauts" for "dropgitbox"; did you mean status?`},
 		{"device ad laptop", `unknown command "ad" for "dropgitbox device"; did you mean add?`},
 		{"notify tset", `unknown command "tset" for "dropgitbox notify"; did you mean test?`},
+		{"service instal", `unknown command "instal" for "dropgitbox service"; did you mean install?`},
+		{"service install", "usage: dropgitbox service install client|server [flags]"},
+		{"service install now", `unknown service "now": use client or server`},
+		{"service restart client server", "usage: dropgitbox service restart client|server"},
+		{"service status a", `unknown service "a": use client or server`},
+		{"service install client --public-url https://x.example", "--public-url is for the server"},
+		{"repo ad", `unknown command "ad" for "dropgitbox repo"; did you mean add?`},
+		{"repo add", "usage: dropgitbox repo add NAME [DIR] [flags]"},
+		{"repo add a b c", "usage: dropgitbox repo add NAME [DIR] [flags]"},
+		{"repo add x.git", `invalid repo name "x.git"`},
+		{"repo delete", "usage: dropgitbox repo delete NAME [flags]"},
+		{"repo delete ../x --yes", `invalid repo name "../x"`},
+		{"-v", "unknown shorthand flag: 'v' in -v"},
 		{"join", "usage: dropgitbox join INVITE [flags]"},
 		{"device add", "usage: dropgitbox device add NAME [flags]"},
 		{"device show a b", "usage: dropgitbox device show NAME [flags]"},
@@ -134,7 +148,7 @@ func TestUsageErrors(t *testing.T) {
 }
 
 func TestGroupCommandAloneShowsHelp(t *testing.T) {
-	for _, args := range []string{"device", "notify", ""} {
+	for _, args := range []string{"device", "notify", "service", "repo", ""} {
 		root := newTestRoot(t)
 		var out, errOut bytes.Buffer
 		root.SetOut(&out)
@@ -149,7 +163,7 @@ func TestGroupCommandAloneShowsHelp(t *testing.T) {
 
 func TestVersion(t *testing.T) {
 	const want = "dropgitbox v1.2.3 (commit 0123456789ab, built 2026-01-02T03:04:05Z)\n"
-	for _, args := range []string{"version", "--version", "-v"} {
+	for _, args := range []string{"version", "--version"} {
 		root := newTestRoot(t)
 		var out bytes.Buffer
 		root.SetOut(&out)
@@ -219,4 +233,79 @@ func TestDocsUseDoubleDashFlags(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestRepoDelete(t *testing.T) {
+	data := t.TempDir()
+	for _, name := range []string{"notes", "photos", "scratch"} {
+		if err := os.MkdirAll(filepath.Join(data, name+".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(data, name+".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(stdin string, args ...string) (int, string, string) {
+		t.Helper()
+		root := newTestRoot(t)
+		root.SetIn(strings.NewReader(stdin))
+		var errOut bytes.Buffer
+		var code int
+		out := captureStdout(t, func() {
+			code = execute(context.Background(), root, append([]string{"repo", "delete", "--data", data}, args...), &errOut)
+		})
+		return code, out, errOut.String()
+	}
+	exists := func(name string) bool {
+		_, err := os.Stat(filepath.Join(data, name+".git"))
+		return err == nil
+	}
+
+	// Not a terminal, no --yes: refused.
+	if code, _, errs := run("notes\n", "notes"); code == 0 || !strings.Contains(errs, "pass --yes") || !exists("notes") {
+		t.Fatalf("deleted without confirmation: %s", errs)
+	}
+
+	// A terminal: the typed name must match.
+	stdinIsTerminal = func(io.Reader) bool { return true }
+	t.Cleanup(func() { stdinIsTerminal = isTerminal })
+	if code, _, errs := run("note\n", "notes"); code == 0 || !strings.Contains(errs, "the name didn't match") || !exists("notes") {
+		t.Fatalf("deleted on a wrong name: %s", errs)
+	}
+	code, out, errs := run("notes\n", "notes")
+	if code != 0 || exists("notes") || !strings.Contains(out, "Type the repo name (notes)") ||
+		!strings.Contains(out, "To restore it: mv "+filepath.Join(data, "trash", "notes-")) {
+		t.Fatalf("exit %d, out %q, err %q", code, out, errs)
+	}
+
+	// --yes skips the question; --purge skips the trash.
+	if code, out, errs := run("", "--yes", "--purge", "photos"); code != 0 || exists("photos") || !strings.Contains(out, "for good") {
+		t.Fatalf("--yes --purge: out %q, err %q", out, errs)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(data, "trash")); len(entries) != 1 {
+		t.Fatalf("trash holds %d entries, want 1", len(entries))
+	}
+	if code, _, errs := run("", "--yes", "missing"); code == 0 || !strings.Contains(errs, "repo missing not found in "+data) {
+		t.Fatalf("missing repo: %s", errs)
+	}
+}
+
+// captureStdout returns what fn prints to os.Stdout.
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	done := make(chan string)
+	go func() {
+		b, _ := io.ReadAll(r)
+		done <- string(b)
+	}()
+	fn()
+	os.Stdout = old
+	w.Close()
+	return <-done
 }

@@ -11,7 +11,8 @@
 # Run `dropgitbox config` to see which file is in use.
 
 # ---------------------------------------------------------------------------
-# Server node: `dropgitbox server` and `dropgitbox device ...`
+# Server node: `dropgitbox server`, `dropgitbox device ...` and
+# `dropgitbox repo delete`
 # ---------------------------------------------------------------------------
 [server]
 # Listen address.
@@ -43,7 +44,7 @@
 # no_auth = false
 
 # ---------------------------------------------------------------------------
-# Client device: join, setup, watch, sync, ...
+# Client device: join, repo add, watch, sync, ...
 # `dropgitbox join INVITE` fills this in for you.
 # ---------------------------------------------------------------------------
 [client]
@@ -79,20 +80,25 @@
 
 # Run a command for events. It is executed directly (no shell). The event
 # is passed as JSON on stdin and as DROPGITBOX_* environment variables
-# (EVENT, FOLDER, REPO, TITLE, BODY, URGENT, FILES, MESSAGE, TIME).
+# (EVENT, FOLDER (the repo's directory), REPO, TITLE, BODY, URGENT, FILES,
+# MESSAGE, TIME).
 # command = ["~/bin/dropgitbox-hook"]
 # command_events = ["conflict", "resolved", "offline", "online", "unauthorized",
 #                   "remote_changes", "synced", "error"]
 
 # ---------------------------------------------------------------------------
-# Synced folders. `dropgitbox setup` adds entries; `dropgitbox watch` syncs
-# all of them and sets up any that do not exist on this device yet. Copy
+# Synced repos. `dropgitbox repo add` adds entries; `dropgitbox watch`
+# syncs all of them and sets up any that are not on this device yet. Copy
 # this list to a new device and they all appear there.
+# name is the repo on the server, dir where it lives on this device.
+# (Older configs call this [[folders]], with path and repo; that still
+# loads, and is rewritten to [[repos]] the next time dropgitbox saves the
+# file.)
 # ---------------------------------------------------------------------------
-# [[folders]]
-# path = "~/Box"
-# repo = "Box"
+# [[repos]]
+# name = "Box"
+# dir = "~/Box"
 #
-# [[folders]]
-# path = "~/Documents/notes"
-# repo = "notes"
+# [[repos]]
+# name = "notes"
+# dir = "~/Documents/notes"

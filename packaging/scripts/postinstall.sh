@@ -6,12 +6,11 @@ fi
 cat <<'MSG'
 dropgitbox installed.
 
-  Server node:   sudo systemctl enable --now dropgitbox-server
-                 (set public_url in /etc/dropgitbox/config.toml first)
+  Server node:   sudo dropgitbox service install server --public-url URL
                  sudo dropgitbox device add laptop
   Client device: dropgitbox join <invite>
-                 dropgitbox setup --repo NAME --dir ~/NAME
-                 systemctl --user enable --now dropgitbox
+                 dropgitbox repo add NAME ~/NAME
+                 dropgitbox service install client
 
 Docs: https://github.com/dhruvasagar/dropgitbox
 MSG

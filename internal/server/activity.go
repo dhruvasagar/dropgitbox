@@ -65,6 +65,14 @@ func ReadActivity(dataDir string) (map[string]*DeviceActivity, error) {
 	if af.Devices == nil {
 		af.Devices = map[string]*DeviceActivity{}
 	}
+	// Leave out repos that have since been deleted.
+	for _, d := range af.Devices {
+		for name := range d.Repos {
+			if _, err := os.Stat(filepath.Join(dataDir, name+".git", "HEAD")); err != nil {
+				delete(d.Repos, name)
+			}
+		}
+	}
 	return af.Devices, nil
 }
 

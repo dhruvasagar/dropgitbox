@@ -40,29 +40,33 @@ const (
 	groupDevice  = "device"
 	groupSync    = "sync"
 	groupHistory = "history"
+	groupService = "service"
 	groupOther   = "other"
 )
 
-const rootLong = `dropgitbox keeps folders in sync between your devices through a server you
+const rootLong = `dropgitbox keeps your files in sync between your devices through a server you
 run yourself. Every change is committed to git before it is synced, so the
 full history of every file is kept on every device and on the server.
 
+What it syncs are repos: a git repository on the server, with a copy in a
+directory on each device that syncs it.
+
 Set up the server node:
-  dropgitbox server                 run the server (usually as a system service)
-  dropgitbox device add NAME        register a device and print its invite
+  sudo dropgitbox service install server   run the server, from boot on
+  sudo dropgitbox device add NAME          register a device and print its invite
 
 Set up each device:
-  dropgitbox join INVITE            connect to the server
-  dropgitbox setup --repo NAME --dir DIR
-  dropgitbox watch                  keep every folder in sync (usually a user service)
+  dropgitbox join INVITE                   connect to the server
+  dropgitbox repo add NAME [DIR]           sync a repo into a directory
+  dropgitbox service install client        keep every repo in sync, from login on
 
 Settings are read from a TOML config file: --config FILE, $DROPGITBOX_CONFIG,
 or the first that exists of $XDG_CONFIG_HOME/dropgitbox/config.toml,
 $XDG_CONFIG_DIRS and /etc/dropgitbox/config.toml ("dropgitbox config" shows
 which is used).
 
-Folder commands take --dir DIR. Without it they act on the synced folder
-containing the current directory, or else on every folder in the config.`
+Commands that act on synced repos take --dir DIR. Without it they act on the
+repo containing the current directory, or else on every repo in the config.`
 
 // usageTemplate is cobra's default, except that a command with
 // subcommands doesn't also show its own "[flags]" usage line.
@@ -125,12 +129,15 @@ func NewRoot(bi BuildInfo) *cobra.Command {
 	root.PersistentFlags().StringVar(&a.cfgPath, "config", "",
 		"read settings from `FILE` (default: search $XDG_CONFIG_HOME, $XDG_CONFIG_DIRS, /etc)")
 	_ = root.MarkPersistentFlagFilename("config", "toml")
+	// Defined here so that cobra doesn't add -v for it: -v means verbose.
+	root.Flags().Bool("version", false, "print the version")
 
 	root.AddGroup(
 		&cobra.Group{ID: groupServer, Title: "Server node:"},
 		&cobra.Group{ID: groupDevice, Title: "Set up a device:"},
 		&cobra.Group{ID: groupSync, Title: "Sync:"},
 		&cobra.Group{ID: groupHistory, Title: "Conflicts and history:"},
+		&cobra.Group{ID: groupService, Title: "Run in the background:"},
 		&cobra.Group{ID: groupOther, Title: "Other:"},
 	)
 	add := func(group string, cmds ...*cobra.Command) {
@@ -140,9 +147,10 @@ func NewRoot(bi BuildInfo) *cobra.Command {
 		}
 	}
 	add(groupServer, a.serverCmd(), a.deviceCmd())
-	add(groupDevice, a.joinCmd(), a.reposCmd(), a.setupCmd())
+	add(groupDevice, a.joinCmd(), a.repoCmd(), a.setupCmd(), a.reposCmd())
 	add(groupSync, a.watchCmd(), a.syncCmd(), a.statusCmd(), a.eventsCmd(), a.notifyCmd())
 	add(groupHistory, a.resolveCmd(), a.logCmd(), a.restoreCmd())
+	add(groupService, a.serviceCmd())
 	add(groupOther, a.configCmd(), versionCmd(bi))
 
 	root.SetHelpCommandGroupID(groupOther)

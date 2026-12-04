@@ -23,15 +23,26 @@ var ErrConflict = errors.New("unresolved merge conflict; syncing is paused until
 // ErrUnauthorized is returned when the server rejects this device's token.
 var ErrUnauthorized = errors.New("the server rejected this device's token (was the device revoked? get a new invite with `dropgitbox device add` and run `dropgitbox join --force`)")
 
+// ErrRepoGone is returned when the repo no longer exists on the server:
+// it was deleted with `dropgitbox repo delete`.
+var ErrRepoGone = errors.New("no longer exists on the server")
+
 // network wraps errors from git commands that talk to the server, turning
-// authentication failures into ErrUnauthorized.
-func network(err error) error {
+// authentication failures into ErrUnauthorized and a missing repository
+// into ErrRepoGone.
+func network(err error, repo string) error {
 	var ge *gitx.Error
 	if errors.As(err, &ge) {
 		msg := ge.Stderr
 		if strings.Contains(msg, "could not read Username") || strings.Contains(msg, "Authentication failed") ||
 			strings.Contains(msg, "returned error: 401") {
 			return ErrUnauthorized
+		}
+		if strings.Contains(msg, "returned error: 404") ||
+			strings.Contains(msg, "repository '") && strings.Contains(msg, "' not found") {
+			return fmt.Errorf("the repo %s %w (it was deleted); this repo has stopped syncing. "+
+				"Remove it from [[repos]] in the config, or restore it on the server and restart the daemon",
+				repo, ErrRepoGone)
 		}
 	}
 	return err
@@ -107,7 +118,7 @@ func (s *Syncer) SyncWithResult(ctx context.Context) (*Result, error) {
 
 // report tells the server how the last sync went.
 func (s *Syncer) report(ctx context.Context, syncErr error) {
-	if errors.Is(syncErr, ErrUnauthorized) || ctx.Err() != nil {
+	if errors.Is(syncErr, ErrUnauthorized) || errors.Is(syncErr, ErrRepoGone) || ctx.Err() != nil {
 		return
 	}
 	rep := server.StatusReport{Repo: s.cfg.Repo, State: server.StateOK}
@@ -142,7 +153,7 @@ func (s *Syncer) sync(ctx context.Context) (*Result, error) {
 
 	for range maxPushAttempts {
 		if _, err := s.git.Run(ctx, "fetch", "--quiet", "--prune", "origin"); err != nil {
-			return res, network(err)
+			return res, network(err, s.cfg.Repo)
 		}
 		remote, err := s.git.RevParse(ctx, "refs/remotes/origin/"+Branch)
 		if err != nil {
@@ -199,7 +210,7 @@ func (s *Syncer) sync(ctx context.Context) (*Result, error) {
 				s.log.Debug("push raced with another device, retrying")
 				continue
 			}
-			return res, network(err)
+			return res, network(err, s.cfg.Repo)
 		}
 		s.log.Info("pushed", "head", short(local))
 		res.Pushed = true
@@ -291,8 +302,8 @@ func (s *Syncer) refuseEmbeddedRepos(ctx context.Context) error {
 		return err
 	}
 	return fmt.Errorf("%w: %s contains git repositories (%s).\n"+
-		"Their files would not be synced, so this folder has stopped syncing. Move them out of the folder "+
-		"(or delete their .git), then restart the daemon (e.g. systemctl --user restart dropgitbox)",
+		"Their files would not be synced, so this repo has stopped syncing. Move them out of its directory "+
+		"(or delete their .git), then restart the daemon (dropgitbox service restart client)",
 		ErrNested, s.cfg.Dir, strings.Join(nested, ", "))
 }
 

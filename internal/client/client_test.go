@@ -809,3 +809,37 @@ func TestSyncRefusesEmbeddedRepo(t *testing.T) {
 		t.Fatalf("nested repo was committed: %q", out)
 	}
 }
+
+// A repo deleted on the server stops syncing on devices, with a clear
+// error, and syncs again once it is restored.
+func TestDeletedRepoStopsSyncing(t *testing.T) {
+	isolateGit(t)
+	dataDir := t.TempDir()
+	srv, err := server.New(server.Options{DataDir: dataDir, Token: token, Logger: quiet})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	s := setupIn(t, ts, "laptop", t.TempDir())
+	write(t, s, "f.txt", "x\n")
+	mustSync(t, s)
+
+	trashed, err := server.DeleteRepo(dataDir, "docs", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, s, "f.txt", "y\n")
+	err = s.Sync(context.Background())
+	if !errors.Is(err, client.ErrRepoGone) || !strings.Contains(err.Error(), "the repo docs no longer exists on the server") {
+		t.Fatalf("want ErrRepoGone naming the repo, got %v", err)
+	}
+	if got := read(t, s, "f.txt"); got != "y\n" {
+		t.Fatalf("local file changed: %q", got)
+	}
+
+	if err := os.Rename(trashed, filepath.Join(dataDir, "docs.git")); err != nil {
+		t.Fatal(err)
+	}
+	mustSync(t, s)
+}

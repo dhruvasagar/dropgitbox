@@ -1,9 +1,10 @@
 # Using a device
 
-A device is any machine that syncs folders with your server: a laptop, a
-desktop, a work machine. This guide covers connecting one, choosing what it
-syncs, running the sync daemon, and looking after it. For setting up the
-server, see [running the server](server.md).
+A device is any machine that syncs repos with your server: a laptop, a
+desktop, a work machine. This guide covers connecting one, choosing which
+repos it syncs, running the sync daemon, and looking after it. For a
+step-by-step first setup, see [setting up a device](client-setup.md); for
+the server, [running the server](server.md).
 
 ## Joining a server
 
@@ -21,7 +22,7 @@ dropgitbox join dgb1.eyJ...
 - the server URL and device name to the `[client]` table of
   `~/.config/dropgitbox/config.toml`.
 
-It then lists the folders already on the server. `--device NAME` uses
+It then lists the repos already on the server. `--device NAME` uses
 another name for this device in commit messages. If the server URL uses
 plain `http://`, `join` warns that the token and files travel unencrypted:
 fine on a trusted LAN or inside a VPN, not otherwise.
@@ -30,102 +31,102 @@ A device joins one server. To switch servers, or to use a new token after
 `device rotate`, join again with `--force`. See
 [when the token changes](#when-the-token-changes).
 
-## Choosing folders
+## Choosing repos
 
-`dropgitbox repos` lists the folders on the server and where each is synced
-on this device. To sync one, or to create a new one:
-
-```sh
-dropgitbox setup --repo Notes --dir ~/Notes
-```
-
-`setup`:
-
-1. creates the repository on the server if it doesn't exist yet;
-2. creates the folder if needed, or adopts an existing one: files already
-   in it are kept, and merged with what's on the server;
-3. runs the first sync, which downloads the folder's whole history;
-4. adds the folder to `[[folders]]` in the config, so the daemon syncs it.
-   A running daemon picks it up within a few seconds. `--no-register`
-   skips this step.
-
-Without `--repo`, the repository is named after the folder; without
-`--dir`, the folder is the current directory. Repository names may contain
-letters, digits, `.`, `_` and `-`, start with a letter or digit, are at
-most 100 characters, and can't end in `.git`.
-
-If the folder's files conflict with the server's (two different versions of
-the same file), the first sync pauses on a conflict, just like a later one
-would. See [conflicts](conflicts.md).
-
-### Several folders
-
-Run `setup` once per folder:
+`dropgitbox repo list` lists the repos on the server, and the directory
+each is synced to on this device. To sync one, or to create a new one:
 
 ```sh
-dropgitbox setup --repo Notes  --dir ~/Notes
-dropgitbox setup --repo Photos --dir ~/Pictures/Synced
+dropgitbox repo add Notes ~/Notes
 ```
 
-Each folder has its own repository and history, and its own line in
-`dropgitbox status`. A conflict or error in one doesn't affect the others.
-Each device picks its own set of folders, and a repository can live at a
-different path on each device.
+`repo add NAME [DIR]`:
 
-### Folders can't be nested
+1. creates the repo on the server if it doesn't exist yet;
+2. creates the directory if needed, or adopts an existing one: files
+   already in it are kept, and merged with what's on the server;
+3. runs the first sync, which downloads the repo's whole history;
+4. adds the repo to `[[repos]]` in the config, so the daemon syncs it. A
+   running daemon picks it up within a few seconds. `--no-register` skips
+   this step.
 
-`setup` refuses a folder that is inside another synced folder, or that
-contains any git repository. Git records a repository inside another one
-only as a pointer to a commit, not as files, so those files would silently
-not sync. A git repository *around* the folder is fine, such as a dotfiles
-repository at `~/.git`.
+Without DIR, the repo goes in `./NAME`, a new directory named after it in
+the current directory, as with `git clone`. To sync the directory you're
+in, give it explicitly: `dropgitbox repo add Notes .`. Repo names may
+contain letters, digits, `.`, `_` and `-`, start with a letter or digit,
+are at most 100 characters, and can't end in `.git`.
 
-If a repository appears inside a synced folder later, say you `git clone`
-into it, the next sync refuses to commit it. That folder shows as
-`STOPPED` in `dropgitbox status`, naming the repository; the others carry
-on. Move the repository out (or delete its `.git`), then restart the daemon.
+If the directory's files conflict with the server's (two different versions
+of the same file), the first sync pauses on a conflict, just like a later
+one would. See [conflicts](conflicts.md).
+
+### Several repos
+
+Run `repo add` once per repo:
+
+```sh
+dropgitbox repo add Notes  ~/Notes
+dropgitbox repo add Photos ~/Pictures/Synced
+```
+
+Each repo has its own history, and its own section in `dropgitbox status`.
+A conflict or error in one doesn't affect the others. Each device picks its
+own set of repos, and a repo can live in a different directory on each
+device.
+
+### Repos can't be nested
+
+`repo add` refuses a directory that is inside another synced repo's
+directory, or that contains any git repository. Git records a repository
+inside another one only as a pointer to a commit, not as files, so those
+files would silently not sync. A git repository *around* the directory is
+fine, such as a dotfiles repository at `~/.git`.
+
+If a git repository appears inside a synced directory later, say you
+`git clone` into it, the next sync refuses to commit it. That repo shows as
+`STOPPED` in `dropgitbox status`, naming the nested repository; the others
+carry on. Move the nested repository out (or delete its `.git`), then
+restart the daemon with `dropgitbox service restart client`.
 
 ### Setting up another device quickly
 
 The config file holds no secrets, and uses `~` paths, so it can live in a
-dotfiles repository. Copy the `[[folders]]` list from an existing device to
+dotfiles repository. Copy the `[[repos]]` list from an existing device to
 the new one, run `dropgitbox join`, then start the daemon: it sets up
-every listed folder that doesn't exist on this device yet.
+every listed repo that isn't on this device yet.
 
 ## The sync daemon
 
-`dropgitbox watch` is the daemon that keeps every configured folder in
-sync. Run it as a service, so it starts when you log in:
+`dropgitbox watch` is the daemon that keeps every configured repo in sync.
+Run it as a service, so it starts when you log in:
 
 ```sh
-# Linux (from the .deb/.rpm package, or install.sh --service)
-systemctl --user enable --now dropgitbox
-journalctl --user -u dropgitbox -f              # its log
-
-# macOS: install.sh --service installs a launchd agent
-tail -f ~/Library/Logs/dropgitbox.log
+dropgitbox service install client   # systemd user unit on Linux, launchd agent on macOS
+dropgitbox service status client    # installed? running? where's the log?
 ```
 
-Controlling the service:
+| To | Run |
+| --- | --- |
+| Restart it | `dropgitbox service restart client` |
+| Stop it until the next login | `dropgitbox service stop client` |
+| Start it again | `dropgitbox service start client` |
+| Read its log | `journalctl --user -u dropgitbox -f` (Linux), `tail -f ~/Library/Logs/dropgitbox.log` (macOS) |
+| Remove it | `dropgitbox service uninstall client` |
 
-| | Linux (systemd user unit) | macOS (launchd agent) |
-| --- | --- | --- |
-| Restart | `systemctl --user restart dropgitbox` | `launchctl kickstart -k gui/$(id -u)/com.github.dhruvasagar.dropgitbox` |
-| Stop | `systemctl --user stop dropgitbox` | `launchctl bootout gui/$(id -u)/com.github.dhruvasagar.dropgitbox` |
-| Start | `systemctl --user start dropgitbox` | `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.github.dhruvasagar.dropgitbox.plist` |
-| Log | `journalctl --user -u dropgitbox` | `~/Library/Logs/dropgitbox.log` |
-
-On a Linux machine that nobody logs in to, run
-`sudo loginctl enable-linger $USER` so the user service runs anyway.
+[Setting up a device](client-setup.md#4-run-the-sync-daemon-as-a-service)
+covers the service in full: what `service install client` writes, running
+it on a machine nobody logs in to (`loginctl enable-linger`), systems
+without systemd, customising it, and what to do when it won't stay up.
 
 Only one daemon runs per user; starting a second one is refused. To run it
-in a terminal instead, stop the service and run `dropgitbox watch` (add
-`-v` for a detailed log, or `--dir DIR` to sync just one folder).
+in a terminal instead, `dropgitbox service stop client`, then run
+`dropgitbox watch` (add `-v` for a detailed log, or `--dir DIR` to sync
+just one repo).
 
-When it starts, the daemon sets up any configured folder that isn't set up
-on this device yet. While it runs, it follows the config file: folders
-added with `setup`, or removed from `[[folders]]`, start or stop syncing
-within a couple of seconds.
+When it starts, the daemon sets up any configured repo that isn't on this
+device yet. While it runs, it follows the config file: repos added with
+`repo add`, or removed from `[[repos]]`, start or stop syncing within a
+couple of seconds.
 
 When the daemon syncs, and how quickly, is described in
 [how it works](how-it-works.md#the-sync-cycle). The timing can be changed
@@ -138,20 +139,20 @@ or the matching `watch` flags.
 dropgitbox sync
 ```
 
-commits and syncs the folder you're in, or every configured folder when run
+commits and syncs the repo you're in, or every configured repo when run
 elsewhere (`--dir DIR` picks one). If the daemon is running, `sync` asks it
-to do the work and prints each folder's outcome, so two processes never run
-git in one folder at once. `--direct` syncs in the `sync` process instead.
+to do the work and prints each repo's outcome, so two processes never run
+git in one repo at once. `--direct` syncs in the `sync` process instead.
 
 ## Checking status
 
 ```console
 $ dropgitbox status
-Daemon:  running (pid 4242, version 0.1.0, up 3h2m)
+Daemon:  running (pid 4242, version 0.3.0, up 3h2m)
 
-Folder:  /home/me/Box
-Server:  https://box.example.com
 Repo:    Box
+Dir:     /home/me/Box
+Server:  https://box.example.com
 Device:  laptop
 State:   in sync (last synced 12s ago)
 Head:    3f2a1c9e8b...
@@ -159,18 +160,18 @@ Server head (last fetched): 3f2a1c9e8b...
 Ahead 0 / behind 0, 0 uncommitted change(s)
 ```
 
-The `State` line is the daemon's live view of the folder:
+The `State` line is the daemon's live view of the repo:
 
 | State | Meaning | What to do |
 | --- | --- | --- |
 | `in sync` | Everything is synced | Nothing |
-| `changes pending` | Local changes are waiting for the folder to go quiet | Nothing |
+| `changes pending` | Local changes are waiting for the directory to go quiet | Nothing |
 | `syncing...` | A sync is running | Nothing |
 | `PAUSED: conflict in ...` | Changes from two devices conflict | [Resolve the conflict](conflicts.md) |
 | `retrying after error: ...` | The last sync failed; it is retried with backoff | Usually nothing: a network blip |
 | `OFFLINE since ...` | Syncing has kept failing for `notify.offline_after` (10 minutes) | Check the network and the server |
 | `ACCESS DENIED: ...` | The server rejected this device's token | See [when the token changes](#when-the-token-changes) |
-| `STOPPED, not syncing: ...` | The folder can't be synced until you fix something | Read the message: usually a [nested repository](#folders-cant-be-nested) |
+| `STOPPED, not syncing: ...` | The repo can't be synced until you fix something | Read the message: a [nested repository](#repos-cant-be-nested), or the repo was [deleted on the server](#when-a-repo-is-deleted-on-the-server) |
 
 Without a running daemon there's no `State` line, but the rest is still
 shown. `Ahead` counts commits not yet on the server, `behind` commits from
@@ -180,14 +181,14 @@ For status bars and scripts, `status --short` prints one line, and
 `status --json` the daemon's full state. See
 [notifications and status](notifications.md).
 
-## Which folder a command acts on
+## Which repo a command acts on
 
-- `sync` and `status`, and `watch`: the folder given with `--dir`; else the
-  synced folder containing the current directory; else every folder in the
-  config.
-- `resolve`, `log` and `restore` work on one folder: the one containing the
-  current directory, or `--dir`. Their file arguments are relative to the
-  current directory, or to `--dir` when it's given.
+- `sync` and `status`, and `watch`: the repo in the directory given with
+  `--dir`; else the synced repo containing the current directory; else
+  every repo in the config.
+- `resolve`, `log` and `restore` work on one repo: the one containing the
+  current directory, or the one in `--dir`. Their file arguments are
+  relative to the current directory, or to `--dir` when it's given.
 
 ## When the token changes
 
@@ -201,50 +202,56 @@ To get the device syncing again, get a new invite (`device rotate NAME`, or
 
 ```sh
 dropgitbox join --force dgb1.eyJ...new invite...
-systemctl --user restart dropgitbox     # the daemon reads the token when it starts
+dropgitbox service restart client    # the daemon reads the token when it starts
 ```
 
-(On macOS, restart it with `launchctl kickstart`; see
-[the sync daemon](#the-sync-daemon).)
+## Moving a repo's directory
 
-## Moving a folder
-
-Stop the daemon, move the folder, update its `path` in `[[folders]]`, and
-start the daemon again (on macOS, with the `launchctl` commands in
-[the sync daemon](#the-sync-daemon)):
+Stop the daemon, move the directory, update its `dir` in `[[repos]]`, and
+start the daemon again:
 
 ```sh
-systemctl --user stop dropgitbox
+dropgitbox service stop client
 mv ~/Notes ~/Documents/Notes
-$EDITOR ~/.config/dropgitbox/config.toml     # path = "~/Documents/Notes"
-systemctl --user start dropgitbox
+$EDITOR ~/.config/dropgitbox/config.toml     # dir = "~/Documents/Notes"
+dropgitbox service start client
 ```
 
-The folder keeps its history and its link to the server, which live in its
+The repo keeps its history and its link to the server, which live in its
 `.git` directory.
 
-## Stopping syncing a folder
+## Stopping syncing a repo
 
-Remove its `[[folders]]` entry from the config. The daemon stops syncing it
-within a couple of seconds. Its files stay where they are, along with its
-`.git` directory and history. Delete `.git` too if you want a plain folder
-again. The folder stays on the server and on other devices; to delete it
-there, see [running the server](server.md#deleting-a-folder).
+Remove its `[[repos]]` entry from the config. The daemon stops syncing it
+within a couple of seconds. This only affects this device: its files stay
+where they are, along with its `.git` directory and history (delete `.git`
+too if you want a plain directory again), and the repo stays on the server
+and on other devices. To delete a repo everywhere, run `repo delete` on the
+server; see [running the server](server.md#deleting-a-repo).
+
+## When a repo is deleted on the server
+
+After `sudo dropgitbox repo delete NAME` on the server, a device that still
+syncs the repo shows it as
+`STOPPED, not syncing: the repo NAME no longer exists on the server ...` in
+`dropgitbox status`. The other repos carry on. The files and history on the
+device are untouched. Remove the repo's `[[repos]]` entry on the device; or,
+if it was deleted by mistake, have it restored from the server's trash and
+restart the daemon (`dropgitbox service restart client`).
 
 ## Moving to another server
 
-Join the new server with `--force`, then run `setup` again for each folder
-you want to keep. `setup` points the existing folder at the new server,
-creates the repository there, and pushes the folder's whole history to it.
+Join the new server with `--force`, then run `repo add` again for each repo
+you want to keep. `repo add` points the existing directory at the new
+server, creates the repo there, and pushes its whole history to it.
 
 ```sh
 dropgitbox join --force dgb1.eyJ...invite from the new server...
-dropgitbox setup --repo Notes --dir ~/Notes
+dropgitbox repo add Notes ~/Notes
 ```
 
 ## Uninstalling
 
-Stop and disable the service (`systemctl --user disable --now dropgitbox`,
-or `launchctl bootout gui/$(id -u)/com.github.dhruvasagar.dropgitbox` on
-macOS), then remove the package or the binary. Your folders stay as they
-are. `~/.config/dropgitbox` holds the config and token.
+Run `dropgitbox service uninstall client` to stop the daemon and remove its
+service, then remove the package or the binary. Your repos' directories
+stay as they are. `~/.config/dropgitbox` holds the config and token.

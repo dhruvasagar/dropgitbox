@@ -44,11 +44,11 @@ func (a *app) serverCmd() *cobra.Command {
 		Use:   "server",
 		Short: "Run the server",
 		Long: `Run the dropgitbox server in the foreground until interrupted. It is usually
-run as the dropgitbox-server system service instead:
+run as a service that starts at boot instead:
 
-  sudo systemctl enable --now dropgitbox-server
+  sudo dropgitbox service install server
 
-The server stores one git repository per synced folder in its data
+The server stores one git repository per repo in its data
 directory, lets in only registered devices (see "dropgitbox device"), and
 tells connected devices when another device pushes, so they sync within
 seconds.
@@ -305,7 +305,7 @@ dropgitbox version it runs.`,
 		},
 		&cobra.Command{
 			Use:   "show NAME",
-			Short: "Show one device's folders in detail",
+			Short: "Show one device's repos in detail",
 			Long: `Show device NAME in detail: when it was added and last seen, from which
 address, and for each of its folders the state it last reported, when it
 last fetched and pushed, and whether it has the server's latest commit.`,
@@ -327,7 +327,7 @@ last fetched and pushed, and whether it has the server's latest commit.`,
 token stops working immediately.
 
 On that device, run "dropgitbox join --force INVITE" to switch to the new
-token. Its folders stay as they are.`,
+token. Its repos stay as they are.`,
 			Example:           `  dropgitbox device rotate laptop`,
 			Args:              argsRange(1, 1),
 			ValidArgsFunction: names,
@@ -343,7 +343,7 @@ token. Its folders stay as they are.`,
 				}
 				fmt.Printf("Issued a new token for %q; the old one no longer works.\n\n", name)
 				printInvite(st.url, token, name)
-				fmt.Println("(On that device run the join command with --force to replace the old token. Its folders stay as they are.)")
+				fmt.Println("(On that device run the join command with --force to replace the old token. Its repos stay as they are.)")
 				checkReachable(cmd.Context(), st.url)
 				return nil
 			},
@@ -550,7 +550,7 @@ func showDevice(ctx context.Context, st *serverSettings, name string) error {
 	}
 	fmt.Println()
 	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "FOLDER\tSTATE\tREPORTED\tLAST FETCH\tLAST PUSH\tDEVICE HEAD\tSERVER HEAD")
+	fmt.Fprintln(tw, "REPO\tSTATE\tREPORTED\tLAST FETCH\tLAST PUSH\tDEVICE HEAD\tSERVER HEAD")
 	for _, rn := range sortedKeys(act.Repos) {
 		r := act.Repos[rn]
 		head, _ := server.RepoHead(ctx, st.dataDir, rn)

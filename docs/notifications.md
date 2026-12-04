@@ -1,7 +1,7 @@
 # Notifications and status
 
 The sync daemon (`dropgitbox watch`) turns everything that happens to a
-folder into **events**, and shows them in four ways: desktop
+repo into **events**, and shows them in four ways: desktop
 notifications, live status, an event stream, and a hook command you
 provide. Routine syncing stays quiet; you hear about what needs your
 attention.
@@ -10,7 +10,7 @@ attention.
 
 | Event | When | Desktop notification | Hook, by default |
 | --- | --- | --- | --- |
-| `pending` | Local changes were detected; they sync once the folder is quiet | | |
+| `pending` | Local changes were detected; they sync once the repo's directory is quiet | | |
 | `syncing` | A sync started | | |
 | `synced` | A sync finished, with counts of files committed and pulled | | ✔ |
 | `remote_changes` | A sync brought in changes from other devices | | ✔ |
@@ -52,7 +52,7 @@ The daemon serves its state over a private Unix socket (see
 0700 directory.
 
 **One line** for status bars and prompts, naming the most urgent state
-across all folders:
+across all repos:
 
 ```console
 $ dropgitbox status --short
@@ -61,7 +61,7 @@ dropgitbox: CONFLICT Box
 
 From most to least urgent: `access denied`, `STOPPED`, `CONFLICT`,
 `offline`, `retrying`, `syncing`, `pending`, then `synced` when all is
-well, followed by the affected folders. `dropgitbox: not running` means the
+well, followed by the affected repos. `dropgitbox: not running` means the
 daemon isn't running.
 
 ```sh
@@ -94,7 +94,9 @@ $ dropgitbox status --json
 
 `state` is one of `idle`, `pending`, `syncing`, `conflict`, `error`,
 `offline`, `unauthorized` and `stopped`. `last_error` holds the latest
-error message, when there is one.
+error message, when there is one. The `folders` list and each `folder`
+field keep their names from earlier versions, for compatibility: `folder`
+is the repo's directory on this device, and `repo` its name.
 
 ## The event stream
 
@@ -106,8 +108,8 @@ $ dropgitbox events
 ```
 
 prints events as they happen, until interrupted. `events --json` prints
-each as a JSON object on its own line, with `time`, `type`, `folder`,
-`repo`, and when relevant `message`, `files`, `committed`, `pulled` and
+each as a JSON object on its own line, with `time`, `type`, `folder` (the
+repo's directory), `repo`, and when relevant `message`, `files`, `committed`, `pulled` and
 `pushed`:
 
 ```sh
@@ -132,7 +134,7 @@ and in environment variables:
 | Variable | Contents |
 | --- | --- |
 | `DROPGITBOX_EVENT` | Event type, such as `conflict` |
-| `DROPGITBOX_FOLDER`, `DROPGITBOX_REPO` | Which folder |
+| `DROPGITBOX_REPO`, `DROPGITBOX_FOLDER` | Which repo: its name, and its directory on this device (the variable keeps its older name) |
 | `DROPGITBOX_TITLE`, `DROPGITBOX_BODY` | Ready-made notification text |
 | `DROPGITBOX_URGENT` | `true` for events that need action |
 | `DROPGITBOX_FILES` | Conflicted or changed files, one per line |

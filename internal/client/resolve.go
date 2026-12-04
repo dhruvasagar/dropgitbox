@@ -77,7 +77,7 @@ func (e *UnresolvedError) Format(show func(string) string) string {
 		b.WriteString("Edit out the <<<<<<< ======= >>>>>>> markers (or use --force if they belong there).\n")
 	}
 	if len(e.NeedChoice) > 0 {
-		b.WriteString("To keep a file as it is in the folder, name it: dropgitbox resolve FILE\n")
+		b.WriteString("To keep a file as it is on this device, name it: dropgitbox resolve FILE\n")
 	}
 	b.WriteString("Or keep one side: --ours (this device's version) or --theirs (the server's).")
 	return b.String()
@@ -125,7 +125,7 @@ func (c Conflict) NeedsChoice() bool {
 func (c Conflict) Describe() string {
 	switch {
 	case c.Binary:
-		return string(c.Kind) + ", binary (this device's version is in the folder)"
+		return string(c.Kind) + ", binary (this device's version is in its directory)"
 	case c.Kind == DeletedByUs:
 		return "deleted on this device, changed on the server"
 	case c.Kind == DeletedByThem:
@@ -269,7 +269,7 @@ func (s *Syncer) Resolve(ctx context.Context, opts ResolveOptions) (*ResolveResu
 }
 
 // matchConflicts picks the conflicts named by paths: a file, or a
-// directory containing conflicted files ("." is the whole folder).
+// directory containing conflicted files ("." is the whole repo).
 func matchConflicts(all []Conflict, paths []string) ([]Conflict, error) {
 	var names []string
 	for _, c := range all {

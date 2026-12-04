@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -54,9 +53,9 @@ func (e *clientEnv) load(dir string) (*client.Syncer, error) {
 	return client.Load(dir, client.LoadOptions{Logger: e.log, Token: e.token})
 }
 
-// folders resolves which synced folders a command acts on: dir if it was
-// given (dirSet); else the folder containing the current directory; else
-// every folder in the config. With autoSetup, configured folders that are
+// folders resolves which synced repos a command acts on: the one in dir
+// if it was given (dirSet); else the one containing the current directory;
+// else every repo in the config. With autoSetup, configured repos that are
 // not set up yet on this device are set up (that is how a new device picks
 // up folders).
 func (e *clientEnv) folders(ctx context.Context, dir string, dirSet, autoSetup bool) ([]*client.Syncer, error) {
@@ -74,38 +73,38 @@ func (e *clientEnv) folders(ctx context.Context, dir string, dirSet, autoSetup b
 	if !errors.Is(err, client.ErrNotSetUp) {
 		return nil, err
 	}
-	if len(e.cfg.Folders) == 0 {
-		return nil, fmt.Errorf("%w\n(or pass --dir, or list folders in the config: see `dropgitbox setup`)", err)
+	if len(e.cfg.Repos) == 0 {
+		return nil, fmt.Errorf("%w\n(or pass --dir, or list repos in the config: see `dropgitbox repo add`)", err)
 	}
 	out := e.configuredFolders(ctx, autoSetup)
 	if len(out) == 0 {
-		return nil, errors.New("none of the configured folders could be opened")
+		return nil, errors.New("none of the configured repos could be opened")
 	}
 	return out, nil
 }
 
-// configuredFolders opens the folders listed in the config, setting up any
-// that aren't yet (with autoSetup). Folders that can't be opened are
-// logged and skipped.
+// configuredFolders opens the repos listed in the config, setting up any
+// that aren't yet (with autoSetup). Repos that can't be opened are logged
+// and skipped.
 func (e *clientEnv) configuredFolders(ctx context.Context, autoSetup bool) []*client.Syncer {
 	var out []*client.Syncer
-	for _, f := range e.cfg.Folders {
-		path := e.cfg.Resolve(f.Path)
+	for _, f := range e.cfg.Repos {
+		path := e.cfg.Resolve(f.Dir)
 		s, err := e.load(path)
 		if errors.Is(err, client.ErrNotSetUp) && autoSetup {
-			e.log.Info("setting up configured folder", "folder", path, "repo", f.Repo)
-			s, err = e.setup(ctx, path, f.Repo, e.cfg.Client.Server, e.token, e.tokenFromConfig, e.cfg.Client.Device)
+			e.log.Info("setting up configured repo", "repo", f.Name, "dir", path)
+			s, err = e.setup(ctx, path, f.Name, e.cfg.Client.Server, e.token, e.tokenFromConfig, e.cfg.Client.Device)
 			if errors.Is(err, client.ErrConflict) {
 				err = nil // set up, but paused; the daemon reports it
 			}
 		}
 		if err != nil {
-			e.log.Error("skipping folder", "folder", path, "err", err)
+			e.log.Error("skipping repo", "repo", f.Name, "dir", path, "err", err)
 			continue
 		}
-		if f.Repo != "" && s.Config().Repo != f.Repo {
-			e.log.Warn("folder syncs a different repo than the config says", "folder", path,
-				"config", f.Repo, "actual", s.Config().Repo)
+		if f.Name != "" && s.Config().Repo != f.Name {
+			e.log.Warn("directory syncs a different repo than the config says", "dir", path,
+				"config", f.Name, "actual", s.Config().Repo)
 		}
 		out = append(out, s)
 	}
@@ -122,15 +121,15 @@ func (e *clientEnv) setup(ctx context.Context, dir, repo, srvURL, token string, 
 	})
 }
 
-// dirFlag adds the --dir flag that picks the synced folder a command acts on.
+// dirFlag adds the --dir flag that picks the synced repo a command acts on.
 func dirFlag(cmd *cobra.Command, dir *string, def, usage string) {
 	cmd.Flags().StringVar(dir, "dir", def, usage)
 	_ = cmd.MarkFlagDirname("dir")
 }
 
-const dirAllUsage = "act on the synced folder `DIR` (default: the one containing the current directory, or every configured folder)"
+const dirAllUsage = "act on the repo in `DIR` (default: the one containing the current directory, or every configured repo)"
 
-// ---- join / repos -----------------------------------------------------
+// ---- join -----------------------------------------------------
 
 func (a *app) joinCmd() *cobra.Command {
 	var device string
@@ -143,11 +142,11 @@ func (a *app) joinCmd() *cobra.Command {
 
 The invite is checked with the server, then the device's token is saved to a
 file readable only by you, and the server URL and device name are saved to
-the config. join then lists the folders on the server; sync them to this
-device with "dropgitbox setup".
+the config. join then lists the repos on the server; sync them to this
+device with "dropgitbox repo add".
 
 To move to a new token (after "dropgitbox device rotate") or another server,
-join again with --force. Folders already set up stay as they are.`,
+join again with --force. Repos already set up stay as they are.`,
 		Example: `  dropgitbox join dgb1.eyJzIjoiaHR0cHM6Ly9ib3guZXhhbXBsZS5jb20i...
   dropgitbox join --force dgb1.eyJ...      # after the token was rotated`,
 		Args: argsRange(1, 1),
@@ -206,120 +205,19 @@ func (a *app) join(ctx context.Context, inv client.Invite, device string, force 
 		return err
 	}
 	if len(repos) == 0 {
-		fmt.Println("The server has no folders yet. Create one with:\n\n  dropgitbox setup --repo NAME --dir ~/NAME")
+		fmt.Println("The server has no repos yet. Create one with:\n\n  dropgitbox repo add NAME ~/NAME")
 	} else {
-		fmt.Println("Folders on the server:")
+		fmt.Println("Repos on the server:")
 		for _, r := range repos {
 			fmt.Printf("  %s\n", r.Name)
 		}
-		fmt.Printf("\nSync one to this device with:\n\n  dropgitbox setup --repo %s --dir ~/%s\n", repos[0].Name, repos[0].Name)
+		fmt.Printf("\nSync one to this device with:\n\n  dropgitbox repo add %s ~/%s\n", repos[0].Name, repos[0].Name)
 	}
 	fmt.Println("\nThen keep everything in sync with `dropgitbox watch` (or the dropgitbox service).")
 	return nil
 }
 
-func (a *app) reposCmd() *cobra.Command {
-	var srvURL string
-	cmd := &cobra.Command{
-		Use:   "repos",
-		Short: "List the folders on the server",
-		Long: `List the folders (git repositories) on the server, with each one's latest
-commit and where it is synced on this device, if it is.`,
-		Example: `  dropgitbox repos`,
-		Args:    cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			e, err := loadClient(a.cfgPath, false)
-			if err != nil {
-				return err
-			}
-			if !cmd.Flags().Changed("server") {
-				srvURL = e.cfg.Client.Server
-			}
-			if srvURL == "" {
-				return errors.New("no server configured: run `dropgitbox join INVITE` first, or pass --server")
-			}
-			repos, err := client.ListRepos(cmd.Context(), srvURL, e.token)
-			if err != nil {
-				return err
-			}
-			tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-			fmt.Fprintln(tw, "REPO\tHEAD\tLOCAL FOLDER")
-			for _, r := range repos {
-				local := "-"
-				for _, f := range e.cfg.Folders {
-					if f.Repo == r.Name {
-						local = f.Path
-					}
-				}
-				head := r.Head
-				if len(head) > 10 {
-					head = head[:10]
-				}
-				if head == "" {
-					head = "(empty)"
-				}
-				fmt.Fprintf(tw, "%s\t%s\t%s\n", r.Name, head, local)
-			}
-			return tw.Flush()
-		},
-	}
-	cmd.Flags().StringVar(&srvURL, "server", "", "ask the server at `URL` (config: client.server)")
-	return cmd
-}
-
-// ---- setup / watch / sync / status ------------------------------------
-
-func (a *app) setupCmd() *cobra.Command {
-	var (
-		srvURL, repo, token, device, dir string
-		noRegister                       bool
-	)
-	cmd := &cobra.Command{
-		Use:   "setup [--repo NAME] [--dir DIR]",
-		Short: "Sync a folder with a repository on the server",
-		Long: `Sync the folder DIR (default: the current directory) with the repository
-NAME on the server, creating the repository if it doesn't exist yet.
-
-Files already in DIR are kept and merged with what is on the server, and
-DIR is created if it doesn't exist. The folder is then added to the config,
-so "dropgitbox watch" keeps it in sync; a running daemon picks it up within
-seconds.
-
-A folder can't be inside another synced folder, and can't contain other git
-repositories: their files wouldn't sync.`,
-		Example: `  dropgitbox setup --repo notes --dir ~/Notes
-  cd ~/Photos && dropgitbox setup          # repository "Photos"
-  dropgitbox setup --repo scratch --dir /tmp/scratch --no-register`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			e, err := loadClient(a.cfgPath, false)
-			if err != nil {
-				return err
-			}
-			f := cmd.Flags()
-			if !f.Changed("server") {
-				srvURL = e.cfg.Client.Server
-			}
-			tok, fromConfig := e.token, e.tokenFromConfig
-			if f.Changed("token") {
-				tok, fromConfig = token, false
-			}
-			if !f.Changed("device") {
-				device = e.cfg.Client.Device
-			}
-			return a.setup(cmd.Context(), e, setupArgs{srvURL, repo, tok, fromConfig, device, dir, noRegister})
-		},
-	}
-	f := cmd.Flags()
-	f.StringVar(&repo, "repo", "", "sync with the repository `NAME`, created if missing (default: the folder's name)")
-	dirFlag(cmd, &dir, ".", "the folder `DIR` to sync")
-	f.StringVar(&srvURL, "server", "", "use the server at `URL` (config: client.server)")
-	f.StringVar(&token, "token", "", "authenticate with `TOKEN` ($DROPGITBOX_TOKEN, config: client.token_file)")
-	f.StringVar(&device, "device", "", "name this device `NAME` in commit messages (config: client.device, default: hostname)")
-	f.BoolVar(&noRegister, "no-register", false, "don't add the folder to the config file")
-	_ = cmd.RegisterFlagCompletionFunc("repo", a.completeRepos)
-	return cmd
-}
+// ---- repo add / watch / sync / status ------------------------------------
 
 type setupArgs struct {
 	srvURL, repo, token string
@@ -336,7 +234,7 @@ func (a *app) setup(ctx context.Context, e *clientEnv, o setupArgs) error {
 	if o.repo == "" {
 		o.repo = filepath.Base(abs)
 		if !server.ValidRepoName(o.repo) {
-			return fmt.Errorf("cannot use the folder name %q as a repo name; pass --repo", o.repo)
+			return fmt.Errorf("cannot use the directory name %q as a repo name; pass --repo", o.repo)
 		}
 	}
 
@@ -350,29 +248,29 @@ func (a *app) setup(ctx context.Context, e *clientEnv, o setupArgs) error {
 	if !o.noRegister {
 		writePath, werr := e.cfg.WritePath()
 		if werr == nil {
-			werr = config.AddFolder(writePath, config.Folder{Path: tildify(abs), Repo: o.repo})
+			werr = config.AddRepo(writePath, config.Repo{Name: o.repo, Dir: tildify(abs)})
 		}
 		if werr == nil && e.cfg.Client.Server == "" {
 			werr = config.SetClient(writePath, [][2]string{{"server", o.srvURL}, {"device", o.device}})
 		}
 		if werr != nil {
-			fmt.Fprintln(os.Stderr, "dropgitbox: warning: could not register the folder in the config:", werr)
+			fmt.Fprintln(os.Stderr, "dropgitbox: warning: could not register the repo in the config:", werr)
 		} else {
-			fmt.Printf("Registered %s in %s\n", tildify(abs), writePath)
+			fmt.Printf("Registered repo %s (%s) in %s\n", o.repo, tildify(abs), writePath)
 		}
 	}
 	if conflict {
 		printConflictHelp(ctx, s)
 		return client.ErrConflict
 	}
-	fmt.Printf("%s is now synced with %s (repo %q).\n", s.Dir(), s.Config().Server, s.Config().Repo)
+	fmt.Printf("Repo %s is now synced in %s, with %s.\n", s.Config().Repo, s.Dir(), s.Config().Server)
 	switch {
 	case daemonRunning(ctx) && !o.noRegister:
 		fmt.Println("The running daemon picks it up within a few seconds (`dropgitbox status` shows it).")
 	case daemonRunning(ctx):
 		fmt.Println("It isn't in the config (--no-register), so the running daemon won't sync it; use `dropgitbox sync --dir` to sync it.")
 	default:
-		fmt.Println("Run `dropgitbox watch` (or enable the dropgitbox service) to keep it in sync.")
+		fmt.Println("To keep it in sync, run `dropgitbox service install client` (or `dropgitbox watch`).")
 	}
 	return nil
 }
@@ -396,18 +294,18 @@ func (a *app) watchCmd() *cobra.Command {
 		Use:   "watch",
 		Short: "Run the sync daemon",
 		Long: `Run the sync daemon in the foreground until interrupted. It is usually run
-as the dropgitbox user service instead:
+as a service that starts at login instead:
 
-  systemctl --user enable --now dropgitbox
+  dropgitbox service install
 
-Each folder is synced when its files change (once they have been quiet for
+Each repo is synced when its files change (once they have been quiet for
 --debounce), as soon as the server announces changes from another device,
-and every --poll as a safety net. On a merge conflict, syncing of that folder
-pauses until you resolve it ("dropgitbox resolve"); other folders carry on.
+and every --poll as a safety net. On a merge conflict, syncing of that repo
+pauses until you resolve it ("dropgitbox resolve"); other repos carry on.
 
-Without --dir, every folder in the config is synced, and folders added to or
+Without --dir, every repo in the config is synced, and repos added to or
 removed from the config are picked up while the daemon runs. Configured
-folders not yet set up on this device are set up first.
+repos not yet set up on this device are set up first.
 
 The daemon shows desktop notifications for conflicts and lost connections,
 and can run a command on events ([notify] in the config). "dropgitbox
@@ -422,7 +320,7 @@ per user.`,
 		},
 	}
 	f := cmd.Flags()
-	dirFlag(cmd, &dir, "", "sync only the folder `DIR` (default: every configured folder)")
+	dirFlag(cmd, &dir, "", "sync only the repo in `DIR` (default: every configured repo)")
 	f.DurationVar(&debounce, "debounce", 2*time.Second, "commit once files have been quiet this long (config: client.debounce)")
 	f.DurationVar(&maxDelay, "max-delay", 30*time.Second, "longest a burst of changes may postpone a commit (config: client.max_delay)")
 	f.DurationVar(&poll, "poll", 5*time.Minute, "sync at least this often, in case a notification is missed (config: client.poll)")
@@ -457,7 +355,7 @@ func (a *app) watch(cmd *cobra.Command, dir string, debounce, maxDelay, poll tim
 		notify.Desktop = false
 	}
 
-	// Refuse early if a daemon is already running (before touching folders).
+	// Refuse early if a daemon is already running (before touching repos).
 	if c, err := daemon.Dial(""); err == nil {
 		if st, err := c.Status(ctx); err == nil {
 			return fmt.Errorf("%w (pid %d); stop it first, or use `dropgitbox status`", daemon.ErrAlreadyRunning, st.PID)
@@ -490,7 +388,7 @@ func (a *app) watch(cmd *cobra.Command, dir string, debounce, maxDelay, poll tim
 	return daemon.Run(ctx, folders, opts)
 }
 
-// isSyncedDir reports whether dir is (inside) a set-up dropgitbox folder.
+// isSyncedDir reports whether dir is (inside) a set-up dropgitbox repo.
 func isSyncedDir(dir string) bool {
 	_, err := client.Load(dir, client.LoadOptions{Logger: slog.New(slog.DiscardHandler)})
 	return err == nil
@@ -531,9 +429,9 @@ func (a *app) syncCmd() *cobra.Command {
 		Short: "Commit and sync once",
 		Long: `Commit local changes and sync with the server once, then exit.
 
-If the daemon is running, sync asks it to sync the folders it manages, so two
-processes never run git in the same folder at once; it waits for the result.
---direct syncs in this process anyway. Configured folders not yet set up on
+If the daemon is running, sync asks it to sync the repos it manages, so two
+processes never run git in the same repo at once; it waits for the result.
+--direct syncs in this process anyway. Configured repos not yet set up on
 this device are set up first.`,
 		Example: `  dropgitbox sync
   dropgitbox sync --dir ~/Notes`,
@@ -624,14 +522,14 @@ func (a *app) statusCmd() *cobra.Command {
 	var short, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "Show the daemon's state and folder details",
-		Long: `Show whether the daemon is running and, for each folder, its server and
-repository, the daemon's live state (in sync, pending, syncing, PAUSED on a
+		Short: "Show the daemon's state and repo details",
+		Long: `Show whether the daemon is running and, for each repo, its directory and
+server, the daemon's live state (in sync, pending, syncing, PAUSED on a
 conflict, retrying, OFFLINE, ACCESS DENIED or STOPPED), and how far it is
 ahead of or behind the server.
 
 --short prints one line for status bars and shell prompts, naming the most
-urgent state across all folders, such as "dropgitbox: synced" or
+urgent state across all repos, such as "dropgitbox: synced" or
 "dropgitbox: CONFLICT notes". --json prints the daemon's full live state.
 Neither needs the config.`,
 		Example: `  dropgitbox status
@@ -676,7 +574,7 @@ func (a *app) status(ctx context.Context, dir string, dirSet, short, asJSON bool
 		return err
 	}
 	if live == nil {
-		fmt.Println("Daemon:  not running (start it with `dropgitbox watch` or the dropgitbox service)")
+		fmt.Println("Daemon:  not running (start it with `dropgitbox service install client`, or `dropgitbox watch`)")
 	} else {
 		fmt.Printf("Daemon:  running (pid %d, version %s, up %s)\n", live.PID, live.Version,
 			time.Since(live.Started).Round(time.Second))
@@ -687,7 +585,7 @@ func (a *app) status(ctx context.Context, dir string, dirSet, short, asJSON bool
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Folder:  %s\nServer:  %s\nRepo:    %s\nDevice:  %s\n", st.Config.Dir, st.Config.Server, st.Config.Repo, st.Config.Device)
+		fmt.Printf("Repo:    %s\nDir:     %s\nServer:  %s\nDevice:  %s\n", st.Config.Repo, st.Config.Dir, st.Config.Server, st.Config.Device)
 		if live != nil {
 			for _, f := range live.Folders {
 				if f.Folder == s.Dir() {
@@ -732,7 +630,7 @@ func describeState(f daemon.FolderStatus) string {
 	return f.State
 }
 
-// shortStatus summarises all folders in one line, most urgent first.
+// shortStatus summarises all repos in one line, most urgent first.
 func shortStatus(st *daemon.Status) string {
 	if st == nil {
 		return "dropgitbox: not running"
@@ -857,7 +755,7 @@ func (a *app) notifyTest(ctx context.Context) error {
 		fmt.Println("desktop: disabled (notify.desktop = false)")
 	}
 	if len(o.Command) > 0 {
-		ev := client.Event{Time: time.Now(), Type: "test", Folder: "/path/to/folder", Repo: "test",
+		ev := client.Event{Time: time.Now(), Type: "test", Folder: "/path/to/repo", Repo: "test",
 			Message: "This is a test event from `dropgitbox notify test`."}
 		if err := daemon.RunHook(ctx, o.Command, ev, 30*time.Second); err != nil {
 			fmt.Println("command: FAILED:", err)
@@ -874,7 +772,7 @@ func (a *app) notifyTest(ctx context.Context) error {
 	return nil
 }
 
-// ---- resolve / log / restore (single folder) --------------------------
+// ---- resolve / log / restore (single repo) --------------------------
 
 func (a *app) resolveCmd() *cobra.Command {
 	var dir string
@@ -883,10 +781,10 @@ func (a *app) resolveCmd() *cobra.Command {
 		Use:   "resolve [--ours | --theirs] [PATH...]",
 		Short: "Mark conflicted files resolved",
 		Long: `Mark conflicted files resolved, like "git add" during a merge. Once no
-conflicted file is left, the merge is committed and the folder syncs again.
+conflicted file is left, the merge is committed and the repo syncs again.
 
 When changes on this device conflict with changes from the server, syncing
-of that folder pauses; "dropgitbox status" lists the conflicted files. For
+of that repo pauses; "dropgitbox status" lists the conflicted files. For
 each one, either:
 
   - edit it: keep what you want and remove the <<<<<<< ======= >>>>>>>
@@ -901,7 +799,7 @@ or given a side, files that have no markers to edit: binary files and files
 deleted on one side.
 
 Only the merge and the resolved files are committed. Other changes made
-while the folder was paused are synced afterwards, as their own commit.
+while the repo was paused are synced afterwards, as their own commit.
 The sync goes through the daemon when it is running.`,
 		Example: `  dropgitbox status                  # what is conflicted
   dropgitbox resolve notes.txt       # after editing out the markers
@@ -915,7 +813,7 @@ The sync goes through the daemon when it is running.`,
 		},
 	}
 	f := cmd.Flags()
-	dirFlag(cmd, &dir, ".", "the synced folder `DIR`; PATHs are relative to it")
+	dirFlag(cmd, &dir, ".", "the repo in `DIR`; PATHs are relative to it")
 	f.BoolVar(&ours, "ours", false, "keep this device's version of the files")
 	f.BoolVar(&theirs, "theirs", false, "keep the server's version of the files")
 	f.BoolVar(&force, "force", false, "accept files that still contain conflict markers")
@@ -995,10 +893,10 @@ func folderPaths(s *client.Syncer, base string, args []string) ([]string, error)
 		}
 		rel, err := filepath.Rel(top, filepath.Clean(abs))
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return nil, usageErrorf("%s is outside the synced folder %s", p, s.Dir())
+			return nil, usageErrorf("%s is outside the repo's directory %s", p, s.Dir())
 		}
 		if rel == ".git" || strings.HasPrefix(rel, ".git"+string(filepath.Separator)) {
-			return nil, usageErrorf("%s is inside the folder's .git directory", p)
+			return nil, usageErrorf("%s is inside the repo's .git directory", p)
 		}
 		out = append(out, filepath.ToSlash(rel))
 	}
@@ -1044,8 +942,8 @@ func (a *app) logCmd() *cobra.Command {
 	var n int
 	cmd := &cobra.Command{
 		Use:   "log [PATH...]",
-		Short: "Show a folder's history",
-		Long: `Show a synced folder's history: the latest commits, newest first, each with
+		Short: "Show a repo's history",
+		Long: `Show a repo's history: the latest commits, newest first, each with
 its date, a summary, and the files it changed. PATHs (files or
 directories, relative to the current directory or to --dir) limit the
 history to commits that touched them.
@@ -1081,7 +979,7 @@ Use a commit's ID with "dropgitbox restore" to bring files back.`,
 			return nil
 		},
 	}
-	dirFlag(cmd, &dir, ".", "the synced folder `DIR`")
+	dirFlag(cmd, &dir, ".", "the repo in `DIR`")
 	cmd.Flags().IntVarP(&n, "number", "n", 20, "show at most this many commits")
 	return cmd
 }
@@ -1121,7 +1019,7 @@ history and can itself be undone.`,
 			return nil
 		},
 	}
-	dirFlag(cmd, &dir, ".", "the synced folder `DIR`")
+	dirFlag(cmd, &dir, ".", "the repo in `DIR`")
 	cmd.Flags().StringVar(&rev, "rev", "", "restore from commit `REV` (see dropgitbox log)")
 	_ = cmd.MarkFlagRequired("rev")
 	_ = cmd.RegisterFlagCompletionFunc("rev", noFiles)

@@ -1,10 +1,11 @@
 # Configuration
 
 dropgitbox reads one TOML file, with a table for the server node, one for
-devices, one for notifications, and a list of synced folders. A machine
+devices, one for notifications, and a list of synced repos. A machine
 only needs the parts for its role. You rarely have to edit it by hand:
-`join` and `setup` fill in the device parts, and the server package ships
-a minimal server config.
+`join` and `repo add` fill in the device parts, and
+`service install server` (or the server package) writes a minimal server
+config.
 [`packaging/config.example.toml`](../packaging/config.example.toml)
 lists every setting with comments.
 
@@ -19,8 +20,8 @@ The first of these that exists is used:
    `/etc/xdg/dropgitbox/config.toml`
 4. `/etc/dropgitbox/config.toml`, the packaged server's config
 
-`dropgitbox config` shows which file is used, and where `join` and `setup`
-save settings: the file in use, unless it's one of the system-wide files
+`dropgitbox config` shows which file is used, and where `join` and
+`repo add` save settings: the file in use, unless it's one of the system-wide files
 (3 or 4), in which case they write your own `~/.config/dropgitbox/config.toml`.
 An explicit `--config` file is always written to.
 
@@ -44,13 +45,13 @@ public_url = "https://box.example.com"
 server = "https://box.example.com"
 device = "laptop"
 
-[[folders]]                       # added by `dropgitbox setup`
-path = "~/Box"
-repo = "Box"
+[[repos]]                         # added by `dropgitbox repo add`
+name = "Box"
+dir = "~/Box"
 
-[[folders]]
-path = "~/Documents/notes"
-repo = "notes"
+[[repos]]
+name = "notes"
+dir = "~/Documents/notes"
 
 [notify]
 command = ["~/bin/dropgitbox-hook"]
@@ -58,7 +59,7 @@ command = ["~/bin/dropgitbox-hook"]
 
 ## `[server]`
 
-Used by `dropgitbox server` and `dropgitbox device`.
+Used by `dropgitbox server`, `dropgitbox device` and `dropgitbox repo delete`.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -81,25 +82,35 @@ Used on devices. `dropgitbox join` sets `server` and `device`.
 | `device` | the hostname | This device's name, recorded in commits |
 | `token_file` | `token` next to the config file | File holding the device token |
 | `token` | | The token inline. Not recommended: the config then can't be shared |
-| `debounce` | `"2s"` | How long a folder must be quiet before changes are committed |
+| `debounce` | `"2s"` | How long a repo's directory must be quiet before changes are committed |
 | `max_delay` | `"30s"` | The longest a burst of changes can postpone a commit |
 | `poll` | `"5m"` | Sync at least this often, in case a notice from the server was missed. Also caps the retry backoff |
 
 Durations are written like `"500ms"`, `"10s"`, `"5m"` or `"1h"`.
 
-## `[[folders]]`
+## `[[repos]]`
 
-One entry per synced folder; `dropgitbox setup` adds them. The daemon syncs
-every entry, sets up any that don't exist on this device yet, and follows
+One entry per synced repo; `dropgitbox repo add` adds them. The daemon
+syncs every entry, sets up any that aren't on this device yet, and follows
 changes to the list while it runs.
 
 | Key | Meaning |
 | --- | --- |
-| `path` | Where the folder is on this device. Use `~/` so the file works for other users and machines |
-| `repo` | The repository on the server |
+| `name` | The repo's name on the server |
+| `dir` | Where the repo is on this device. Use `~/` so the file works for other users and machines |
 
 Since the file holds no secrets, the list can live in a dotfiles repository
-and bring every folder to each new device.
+and bring every repo to each new device.
+
+**Older configs** (before v0.3.0) call this list `[[folders]]`, with
+`path` for `dir` and `repo` for `name`. They still load, with a warning:
+
+```
+[[folders]] is now [[repos]], with path → dir and repo → name; dropgitbox updates the file the next time it writes it
+```
+
+`join` and `repo add` rewrite the old entries to `[[repos]]` when they next
+save the config, or rename them yourself.
 
 ## `[notify]`
 
@@ -143,5 +154,5 @@ read gets a warning.
 | `~/.config/dropgitbox/token` | The device token |
 | `/etc/dropgitbox/config.toml` | The packaged server's config |
 | `/var/lib/dropgitbox`, `~/.local/share/dropgitbox` | Server data (see [running the server](server.md#data-and-backups)) |
-| `FOLDER/.git` | Each synced folder's repository and its dropgitbox settings |
+| `DIR/.git` | Each synced repo's git repository on this device, and its dropgitbox settings |
 | daemon socket | The first of: `$DROPGITBOX_SOCKET`; `$XDG_RUNTIME_DIR/dropgitbox/daemon.sock`; `$XDG_STATE_HOME/dropgitbox/daemon.sock`; `~/.local/state/dropgitbox/daemon.sock`; a private directory in the system's temporary directory. A derived path too long for a Unix socket (over 103 bytes) also falls back to the temporary directory; a `$DROPGITBOX_SOCKET` that long is an error |

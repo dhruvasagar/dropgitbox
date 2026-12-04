@@ -1,7 +1,7 @@
 # dropgitbox server configuration, used by dropgitbox-server.service.
 # Full reference: /usr/share/doc/dropgitbox/config.example.toml
 #
-# After editing: sudo systemctl restart dropgitbox-server
+# After editing: sudo dropgitbox service restart server
 # Add a device:  sudo dropgitbox device add NAME
 
 [server]

@@ -1,7 +1,7 @@
 # Local demo
 
 This walkthrough runs a complete dropgitbox setup on one machine: a server
-and two "devices", a laptop and a desktop, each syncing a folder called
+and two "devices", a laptop and a desktop, each syncing a repo called
 `Box`. You'll see:
 
 - live syncing
@@ -93,7 +93,7 @@ server behind a reverse proxy, it is the proxy's `https://` address, not
 the `addr` dropgitbox listens on. If it is missing, the server warns at
 startup.
 
-The server stores a bare git repository per synced folder
+The server stores a bare git repository per synced repo
 (`$DEMO/server/Box.git`), plus `devices.json` (device names and token
 *hashes*) and `activity.json` (what each device last did).
 
@@ -123,14 +123,14 @@ The invite is still created, and `ds rotate NAME` makes a corrected one.
 For a one-off invite with a different address, e.g. a VPN name, pass
 `--url`.
 
-## 5. Join, set up the folder, and start the daemons
+## 5. Join, add the repo, and start the daemons
 
 In the **laptop** terminal, paste the laptop's invite after `dl join`:
 
 ```sh
 dl join dgb1.…laptop invite…
 mkdir -p $DEMO/laptop/Box && echo "first note" > $DEMO/laptop/Box/notes.txt
-dl setup --repo Box --dir $DEMO/laptop/Box
+dl repo add Box $DEMO/laptop/Box
 dl watch
 ```
 
@@ -138,7 +138,7 @@ In the **desktop** terminal, with the desktop's invite:
 
 ```sh
 dd join dgb1.…desktop invite…
-dd setup --repo Box --dir $DEMO/desktop/Box
+dd repo add Box $DEMO/desktop/Box
 dd watch
 ```
 
@@ -147,12 +147,14 @@ What happens:
 - `join` checks the token with the server (`whoami`), then writes
   `$DEMO/<device>/config/dropgitbox/config.toml`, plus a `token` file
   (mode 0600) next to it.
-- `setup` on the laptop creates the `Box` repo on the server, commits the
-  existing `notes.txt` and pushes it. On the desktop it clones the same
-  repo, so `notes.txt` appears there. `setup` also records the folder in
-  that device's config under `[[folders]]`, which is how `watch` knows what
+- `repo add` on the laptop creates the `Box` repo on the server, commits
+  the existing `notes.txt` and pushes it. On the desktop it clones the same
+  repo, so `notes.txt` appears there. `repo add` also records the repo in
+  that device's config under `[[repos]]`, which is how `watch` knows what
   to sync.
-- `watch` starts the daemon. It watches the folder for changes, listens to
+- `watch` starts the daemon in the foreground (on a real device you'd
+  run it as a service, with `dropgitbox service install client`). It
+  watches the repo's directory for changes, listens to
   the server's event stream for pushes from other devices, and serves the
   control socket that `status`, `events` and `sync` talk to.
 
@@ -176,7 +178,7 @@ echo "hello from the laptop" > $DEMO/laptop/Box/hello.txt
 
 About two seconds later:
 
-- The laptop daemon commits and pushes. The commit waits until the folder
+- The laptop daemon commits and pushes. The commit waits until the directory
   has been quiet for 2 seconds (`client.debounce`).
 - The server tells the desktop over its event stream.
 - The desktop fetches and merges. `dd events` prints:
@@ -205,7 +207,7 @@ Everything below runs in the **play** terminal.
 **Status on a device:**
 
 ```sh
-dd status            # live daemon state + git details for each folder
+dd status            # live daemon state + git details for each repo
 dd status --short     # one line, for a status bar: "dropgitbox: synced"
 dd status --json      # machine-readable daemon state
 ```
@@ -229,8 +231,8 @@ stays in history.
 **The server's view of each device:**
 
 ```sh
-ds list              # every device: last seen, last push, folder state
-ds show desktop      # details for one device, per folder
+ds list              # every device: last seen, last push, repo state
+ds show desktop      # details for one device, per repo
 ```
 
 ## 8. Make a conflict
@@ -272,7 +274,7 @@ laptop's version
 If your git config sets `merge.conflictStyle = diff3` or `zdiff3`, there is
 also a `|||||||` section holding the common ancestor's version.
 
-While the folder is paused, the desktop daemon neither commits nor pulls.
+While the repo is paused, the desktop daemon neither commits nor pulls.
 It won't add anything to the conflict, and later edits wait until you
 resolve it. The laptop and other devices carry on syncing as normal.
 
@@ -333,7 +335,7 @@ offline_after = "30s"
 EOF
 
 dd notify test                      # also runs the hook once, with a "test" event
-cat $DEMO/desktop/hook.log          # e.g. 14:56:40 test: folder
+cat $DEMO/desktop/hook.log          # e.g. 14:56:40 test: repo
 ```
 
 Start `dd watch` again in the **desktop** terminal. In **play**, follow

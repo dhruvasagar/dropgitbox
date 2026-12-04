@@ -243,3 +243,62 @@ func TestStatusReportsAreRecordedAndValidated(t *testing.T) {
 		t.Fatalf("activity perms = %v", fi.Mode().Perm())
 	}
 }
+
+func TestDeleteRepo(t *testing.T) {
+	dataDir := t.TempDir()
+	mkRepo := func(name string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(dataDir, name+".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dataDir, name+".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mkRepo("notes")
+	mkRepo("photos")
+	if err := os.WriteFile(filepath.Join(dataDir, ActivityFile),
+		[]byte(`{"devices":{"laptop":{"repos":{"notes":{"state":"ok"},"photos":{"state":"ok"}}}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	trashed, err := DeleteRepo(dataDir, "notes", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Dir(trashed) != filepath.Join(dataDir, TrashDir) || !strings.HasPrefix(filepath.Base(trashed), "notes-") {
+		t.Fatalf("trashed to %s", trashed)
+	}
+	if _, err := os.Stat(filepath.Join(trashed, "HEAD")); err != nil {
+		t.Fatalf("not in the trash: %v", err)
+	}
+	if RepoExists(dataDir, "notes") || !RepoExists(dataDir, "photos") {
+		t.Fatal("wrong repo deleted")
+	}
+
+	// Deleted repos drop out of the recorded activity.
+	act, err := ReadActivity(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repos := act["laptop"].Repos; len(repos) != 1 || repos["photos"] == nil {
+		t.Fatalf("activity repos = %v", repos)
+	}
+
+	if _, err := DeleteRepo(dataDir, "photos", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, "photos.git")); !os.IsNotExist(err) {
+		t.Fatalf("purge left the repo: %v", err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(dataDir, TrashDir)); len(entries) != 1 {
+		t.Fatalf("purge went to the trash: %v", entries)
+	}
+
+	if _, err := DeleteRepo(dataDir, "notes", false); !errors.Is(err, ErrNoSuchRepo) {
+		t.Fatalf("deleting a missing repo: %v", err)
+	}
+	if _, err := DeleteRepo(dataDir, "../x", false); err == nil {
+		t.Fatal("invalid name accepted")
+	}
+}

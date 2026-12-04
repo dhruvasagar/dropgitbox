@@ -1,5 +1,5 @@
 [Unit]
-Description=dropgitbox server (git-backed folder sync)
+Description=dropgitbox server (git-backed sync)
 Documentation=https://github.com/dhruvasagar/dropgitbox/blob/main/docs/deployment.md
 After=network-online.target
 Wants=network-online.target

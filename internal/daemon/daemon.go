@@ -151,7 +151,7 @@ func Run(ctx context.Context, folders []*client.Syncer, opts Options) error {
 	for _, s := range folders {
 		d.startFolder(ctx, s)
 	}
-	d.log.Info("dropgitbox daemon running", "folders", len(folders), "socket", opts.SocketPath, "version", opts.Version)
+	d.log.Info("dropgitbox daemon running", "repos", len(folders), "socket", opts.SocketPath, "version", opts.Version)
 
 	var result error
 	if opts.Reload != nil {
@@ -181,7 +181,7 @@ func (d *Daemon) stoppedError() error {
 			errs = append(errs, fmt.Errorf("%s: %s", p, f.LastError))
 		}
 	}
-	return fmt.Errorf("no folders left to sync:\n%w", errors.Join(errs...))
+	return fmt.Errorf("no repos left to sync:\n%w", errors.Join(errs...))
 }
 
 // startFolder starts syncing s, unless it is already syncing. A folder
@@ -216,13 +216,13 @@ func (d *Daemon) startFolder(ctx context.Context, s *client.Syncer) {
 		// check existed and for repositories created inside a folder since.
 		if err := client.CheckNesting(fctx, dir); err != nil {
 			if fctx.Err() == nil {
-				d.log.Error("not syncing folder", "folder", dir, "err", err)
+				d.log.Error("not syncing repo", "dir", dir, "err", err)
 				d.setStopped(dir, err)
 			}
 			return
 		}
 		if err := s.Watch(fctx, o); err != nil {
-			d.log.Error("folder stopped", "folder", dir, "err", err)
+			d.log.Error("repo stopped", "dir", dir, "err", err)
 			d.setStopped(dir, err)
 		}
 	}()
@@ -270,7 +270,7 @@ func (d *Daemon) watchConfig(ctx context.Context) {
 func (d *Daemon) reload(ctx context.Context) {
 	folders, err := d.opts.Reload(ctx)
 	if err != nil {
-		d.log.Warn("config changed but could not be loaded; keeping the current folders", "err", err)
+		d.log.Warn("config changed but could not be loaded; keeping the current repos", "err", err)
 		return
 	}
 	want := map[string]bool{}
@@ -286,7 +286,7 @@ func (d *Daemon) reload(ctx context.Context) {
 	}
 	d.mu.Unlock()
 	for _, dir := range gone {
-		d.log.Info("folder removed from the config; no longer syncing it", "folder", dir)
+		d.log.Info("repo removed from the config; no longer syncing it", "dir", dir)
 		d.stopFolder(dir)
 	}
 	for _, s := range folders {
@@ -295,9 +295,9 @@ func (d *Daemon) reload(ctx context.Context) {
 		d.mu.Unlock()
 		switch {
 		case r == nil:
-			d.log.Info("folder added to the config; syncing it", "folder", s.Dir(), "repo", s.Config().Repo)
+			d.log.Info("repo added to the config; syncing it", "repo", s.Config().Repo, "dir", s.Dir())
 		case r.exited():
-			d.log.Info("config changed; retrying stopped folder", "folder", s.Dir())
+			d.log.Info("config changed; retrying stopped repo", "dir", s.Dir())
 		default:
 			continue
 		}

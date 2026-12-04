@@ -44,10 +44,13 @@ const (
 
 // Config is the parsed configuration file.
 type Config struct {
-	Server  Server   `toml:"server"`
-	Client  Client   `toml:"client"`
-	Folders []Folder `toml:"folders"`
-	Notify  Notify   `toml:"notify"`
+	Server Server `toml:"server"`
+	Client Client `toml:"client"`
+	Repos  []Repo `toml:"repos"`
+	Notify Notify `toml:"notify"`
+	// OldFolders is the [[folders]] list of earlier releases. Load moves
+	// it into Repos; the next write of the file renames it.
+	OldFolders []Folder `toml:"folders"`
 
 	path     string   // file this was loaded from ("" when none was found)
 	explicit bool     // path came from --config / $DROPGITBOX_CONFIG
@@ -94,11 +97,22 @@ type Notify struct {
 	OfflineAfter  time.Duration `toml:"offline_after"` // default "10m"
 }
 
-// Folder is a synced folder the daemon manages.
+// Repo is a repo synced on this device: the server repository Name, in
+// the directory Dir.
+type Repo struct {
+	Name string `toml:"name"`
+	Dir  string `toml:"dir"`
+}
+
+// Folder is an entry of the [[folders]] list that [[repos]] replaced.
 type Folder struct {
 	Path string `toml:"path"`
 	Repo string `toml:"repo"`
 }
+
+// oldFoldersWarning explains the [[folders]] → [[repos]] rename.
+const oldFoldersWarning = "[[folders]] is now [[repos]], with path → dir and repo → name; " +
+	"dropgitbox updates the file the next time it writes it"
 
 // Path returns the file the config was loaded from, or "".
 func (c *Config) Path() string { return c.path }
@@ -246,6 +260,13 @@ func Load(explicit string) (*Config, error) {
 		}
 		return nil, fmt.Errorf("config %s: unknown setting(s): %s", c.path, strings.Join(keys, ", "))
 	}
+	if len(c.OldFolders) > 0 {
+		for _, f := range c.OldFolders {
+			c.Repos = append(c.Repos, Repo{Name: f.Repo, Dir: f.Path})
+		}
+		c.OldFolders = nil
+		c.warnings = append(c.warnings, fmt.Sprintf("config %s: %s", c.path, oldFoldersWarning))
+	}
 	if (c.Client.Token != "" || c.Server.Token != "") && worldReadable(c.path) {
 		c.warnings = append(c.warnings, fmt.Sprintf(
 			"%s contains a token but is readable by other users; run: chmod 600 %s", c.path, c.path))
@@ -348,14 +369,14 @@ func worldReadable(path string) bool {
 	return err == nil && fi.Mode().Perm()&0o044 != 0
 }
 
-// FolderFor returns the configured folder whose path is dir, if any.
-func (c *Config) FolderFor(dir string) (Folder, bool) {
-	for _, f := range c.Folders {
-		if samePath(c.Resolve(f.Path), dir) {
-			return f, true
+// RepoFor returns the configured repo whose directory is dir, if any.
+func (c *Config) RepoFor(dir string) (Repo, bool) {
+	for _, r := range c.Repos {
+		if samePath(c.Resolve(r.Dir), dir) {
+			return r, true
 		}
 	}
-	return Folder{}, false
+	return Repo{}, false
 }
 
 func samePath(a, b string) bool {
@@ -377,7 +398,7 @@ const header = `# dropgitbox configuration.
 // creating the file if needed. Other content, including comments, is
 // preserved. Empty values are skipped.
 func SetClient(path string, kv [][2]string) error {
-	return edit(path, func(src string) (string, error) {
+	return edit(path, private, func(src string) (string, error) {
 		var set [][2]string
 		for _, p := range kv {
 			if p[1] != "" {
@@ -388,23 +409,104 @@ func SetClient(path string, kv [][2]string) error {
 	})
 }
 
-// AddFolder registers a folder in the config file at path (a no-op when a
-// folder with the same path is already listed).
-func AddFolder(path string, f Folder) error {
-	return edit(path, func(src string) (string, error) {
+// SetServer sets keys in the [server] table of the config file at path,
+// creating the file if needed. A commented-out example of a key ("# key =
+// ...") is replaced by the setting. The file is left readable by everyone,
+// as the sandboxed server service runs as an unprivileged user.
+func SetServer(path string, kv [][2]string) error {
+	return edit(path, shared, func(src string) (string, error) {
+		var set [][2]string
+		for _, p := range kv {
+			if p[1] == "" {
+				continue
+			}
+			v := quote(p[1])
+			if out, ok := uncommentKey(src, "server", p[0], v); ok {
+				src = out
+				continue
+			}
+			set = append(set, [2]string{p[0], v})
+		}
+		return setTableKeys(src, "server", set), nil
+	})
+}
+
+// AddRepo registers a repo in the config file at path (a no-op when a repo
+// in the same directory is already listed).
+func AddRepo(path string, r Repo) error {
+	return edit(path, private, func(src string) (string, error) {
 		var existing Config
 		if _, err := toml.Decode(src, &existing); err != nil {
 			return "", err
 		}
 		existing.path = path
-		if _, ok := existing.FolderFor(existing.Resolve(f.Path)); ok {
+		if _, ok := existing.RepoFor(existing.Resolve(r.Dir)); ok {
 			return src, nil
 		}
 		if src != "" && !strings.HasSuffix(src, "\n") {
 			src += "\n"
 		}
-		return src + fmt.Sprintf("\n[[folders]]\npath = %s\nrepo = %s\n", quote(f.Path), quote(f.Repo)), nil
+		return src + fmt.Sprintf("\n[[repos]]\nname = %s\ndir = %s\n", quote(r.Name), quote(r.Dir)), nil
 	})
+}
+
+// migrateFolders rewrites [[folders]] tables (path, repo) as [[repos]]
+// tables (dir, name), keeping everything else, comments included.
+func migrateFolders(src string) string {
+	lines := strings.Split(src, "\n")
+	in := false
+	for i, l := range lines {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "[") {
+			in = tableHeader(l) == "[[folders]]"
+			if in {
+				lines[i] = strings.Replace(l, "folders", "repos", 1)
+			}
+			continue
+		}
+		k, rest, ok := strings.Cut(l, "=")
+		if !in || !ok {
+			continue
+		}
+		indent := k[:len(k)-len(strings.TrimLeft(k, " \t"))]
+		switch strings.TrimSpace(k) {
+		case "path":
+			lines[i] = indent + "dir =" + rest
+		case "repo":
+			lines[i] = indent + "name =" + rest
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// uncommentKey replaces a "# key = ..." line in [table] with key = value,
+// if the table has one and doesn't set key already.
+func uncommentKey(src, table, key, value string) (string, bool) {
+	lines := strings.Split(src, "\n")
+	in, found := false, -1
+	for i, l := range lines {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "[") {
+			in = tableHeader(l) == "["+table+"]"
+			continue
+		}
+		if !in {
+			continue
+		}
+		if k, _, ok := strings.Cut(t, "="); ok && strings.TrimSpace(k) == key {
+			return src, false // set already
+		}
+		if c, ok := strings.CutPrefix(t, "#"); ok && found < 0 {
+			if k, _, ok := strings.Cut(c, "="); ok && strings.TrimSpace(k) == key {
+				found = i
+			}
+		}
+	}
+	if found < 0 {
+		return src, false
+	}
+	lines[found] = key + " = " + value
+	return strings.Join(lines, "\n"), true
 }
 
 // WriteSecret writes a token file readable only by its owner.
@@ -415,12 +517,21 @@ func WriteSecret(path, secret string) error {
 	return writeAtomic(path, []byte(secret+"\n"), 0o600)
 }
 
-func edit(path string, fn func(string) (string, error)) error {
+// File modes for edit: private for a user's config, shared for the server
+// config, which the sandboxed server user must be able to read.
+type mode struct{ file, dir os.FileMode }
+
+var (
+	private = mode{0o600, 0o700}
+	shared  = mode{0o644, 0o755}
+)
+
+func edit(path string, m mode, fn func(string) (string, error)) error {
 	b, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	src := string(b)
+	src := migrateFolders(string(b))
 	if src == "" {
 		src = header
 	}
@@ -435,10 +546,10 @@ func edit(path string, fn func(string) (string, error)) error {
 	if _, err := toml.Decode(out, &check); err != nil {
 		return fmt.Errorf("config %s: refusing to write invalid TOML: %w", path, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), m.dir); err != nil {
 		return err
 	}
-	return writeAtomic(path, []byte(out), 0o600)
+	return writeAtomic(path, []byte(out), m.file)
 }
 
 func writeAtomic(path string, data []byte, perm os.FileMode) error {

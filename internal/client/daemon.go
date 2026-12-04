@@ -225,8 +225,9 @@ func (s *Syncer) Watch(ctx context.Context, opts DaemonOptions) error {
 					emit(Event{Type: EventRemoteChanges, Pulled: len(res.Pulled), Files: res.Pulled})
 				}
 
-			case errors.Is(err, ErrNested):
-				// Retrying can't help until the user moves the repository.
+			case errors.Is(err, ErrNested), errors.Is(err, ErrRepoGone):
+				// Retrying can't help until the user moves the nested
+				// repository, or restores the deleted one.
 				emit(Event{Type: EventError, Message: err.Error()})
 				return err
 

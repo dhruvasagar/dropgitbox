@@ -5,13 +5,15 @@
 ```
 cmd/dropgitbox/      main: builds the command line from internal/cli
 internal/cli/        the commands: definitions, help text, flags, completion
-internal/client/     setup, the sync engine, conflicts, the file watcher, invites
+internal/client/     adding repos, the sync engine, conflicts, the file watcher, invites
 internal/daemon/     the daemon around the sync engine: state, control socket, notifications
 internal/server/     the HTTP server: device auth, repositories, git-http-backend, events
 internal/config/     XDG config discovery, TOML loading and in-place editing
+internal/service/    installs and controls the client and server services (systemd, launchd)
 internal/gitx/       a thin wrapper around the git command
 internal/gendocs/    generates the man page, completion scripts and docs/cli-reference.md
-packaging/           systemd units, the launchd agent, configs, package scripts
+packaging/           systemd units, the launchd agent, configs, package scripts; embeds the
+                     units and the server config for `dropgitbox service install`
 scripts/             release tooling
 ```
 

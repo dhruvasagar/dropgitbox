@@ -21,23 +21,23 @@ file. dropgitbox never guesses which version wins. It **stops and asks**.
    >>>>>>> refs/remotes/origin/main
    ```
 
-2. **That folder pauses.** As long as the merge is unfinished, the daemon
-   doesn't sync the folder at all. File changes, notices from the server,
+2. **That repo pauses.** As long as the merge is unfinished, the daemon
+   doesn't sync the repo at all. File changes, notices from the server,
    the 5-minute poll and `dropgitbox sync` are all ignored for it. In
    particular, nothing is committed, so the markers can never be synced to
    your other devices by accident. You can keep editing; your edits stay
-   in the folder until the conflict is resolved.
+   in the repo until the conflict is resolved.
 
-   Only that folder pauses. Other folders keep syncing, and other devices
+   Only that repo pauses. Other repos keep syncing, and other devices
    keep syncing with the server as usual: one device's conflict never
    blocks the rest.
 
 3. **You're told once.** The daemon emits a `conflict` event naming the
    files. That's a desktop notification (and your hook command, if you set
-   one), and `dropgitbox status` shows the folder as
+   one), and `dropgitbox status` shows the repo as
    `PAUSED: conflict in notes.txt`, `status --short` as
    `dropgitbox: CONFLICT Box`. The device also reports the conflict to the
-   server, so `dropgitbox device list` shows it there. A paused folder stays
+   server, so `dropgitbox device list` shows it there. A paused repo stays
    paused across daemon restarts and reboots, and is reported again when
    the daemon starts.
 
@@ -104,7 +104,7 @@ All conflicts resolved; merge committed as 6f645a3d72.
 The finer points:
 
 - **Paths** are relative to where you are, as in git, and may name
-  directories (`resolve --theirs photos/`). From outside the folder, use
+  directories (`resolve --theirs photos/`). From outside the repo's directory, use
   `--dir`: paths are then relative to it, like `git -C`. Shell completion
   offers the conflicted files.
 - **Without paths**, `resolve` acts on every conflicted file:
@@ -117,9 +117,9 @@ The finer points:
 - **Files with nothing to edit need a decision.** Binary files and files
   deleted on one side have no markers, so plain `resolve` won't take them
   silently. Pick a side, or name the file to keep it as it is in the
-  folder.
+  repo.
 - **The sync after the merge** goes through the daemon when it's running,
-  so the two never run git in the folder at once. `--no-sync` only commits
+  so the two never run git in the repo at once. `--no-sync` only commits
   the merge and leaves the sync to the daemon.
 
 Both versions stay in history whatever you choose: the merge commit has
@@ -131,7 +131,7 @@ bring back the version you didn't keep.
 Syncing resumes **by itself**, but only once the merge is finished, not
 when the markers disappear. When `dropgitbox resolve` commits the merge, it
 asks the daemon to sync, and the daemon resumes at once. A merge finished
-any other way is noticed within 2 seconds. Either way, the folder goes back
+any other way is noticed within 2 seconds. Either way, the repo goes back
 to normal, a `resolved` event fires (a desktop notification by default),
 and a sync starts. If other devices pushed again during the pause, that
 sync merges their changes too, which can occasionally conflict again.
@@ -146,28 +146,28 @@ Anything that finishes the merge counts, not only `dropgitbox resolve`:
 | You run | Effect |
 | --- | --- |
 | `dropgitbox resolve` | Marks files resolved; the last one commits the merge and syncs. The usual way |
-| `git add` and `git commit` in the folder | The same, without the marker check; the daemon resumes and syncs |
-| `git merge --abort` | Puts the folder back as it was before the merge. The daemon resumes, and the next sync merges again, so the same conflict comes back |
+| `git add` and `git commit` in the repo | The same, without the marker check; the daemon resumes and syncs |
+| `git merge --abort` | Puts the repo back as it was before the merge. The daemon resumes, and the next sync merges again, so the same conflict comes back |
 
 ## Special cases
 
 ### Binary files
 
 Git can't merge binary files (images, PDFs, office documents) and puts no
-markers in them. The file in the folder is **this device's version**.
+markers in them. The file in the repo is **this device's version**.
 Resolve it with `--ours` or `--theirs`, or put the version you want in
 place and run `dropgitbox resolve FILE`. The other version is in history
 either way.
 
 ### Changed on one device, deleted on another
 
-The changed file is left in the folder. `resolve --ours` or `--theirs`
+The changed file is left in the repo. `resolve --ours` or `--theirs`
 keeps or deletes it according to that side. Naming the file keeps it if
 it's there, and deletes it if you've deleted it.
 
 ### Edits made while paused
 
-You can keep working while a folder is paused. Changes to files that
+You can keep working while a repo is paused. Changes to files that
 aren't conflicted are left out of the merge commit, and are committed and
 synced as usual right after it, as their own commit. Only the merge and the
 files you resolved go into the merge commit.
@@ -183,8 +183,7 @@ conflicted files.
 
 ## Avoiding conflicts
 
-- Keep the daemon running on every device (`systemctl --user enable --now
-  dropgitbox`, or `install.sh --service`). Changes then reach other devices
+- Keep the daemon running on every device (`dropgitbox service install client`). Changes then reach other devices
   within seconds, so editing the same thing in two places in between is
   rare.
 - A device that has been offline catches up all at once when it

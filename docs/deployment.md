@@ -1,7 +1,7 @@
 # Deploying dropgitbox
 
 A dropgitbox setup is a **hub and spoke**: one server node holds the
-authoritative copy of every synced folder, and every client device syncs
+authoritative copy of every synced repo, and every client device syncs
 with it. Devices never talk to each other directly.
 
 ```
@@ -18,7 +18,7 @@ Every device opens **outbound** HTTP(S) connections to the server:
 - **git smart HTTP** (`/git/<repo>.git/...`) to fetch and push. These are
   short requests, but a push of a large file is one large request body.
 - **an event stream** (`/api/v1/repos/<repo>/events`). This is one
-  long-lived Server-Sent Events connection per folder, held open with a
+  long-lived Server-Sent Events connection per repo, held open with a
   heartbeat every 25s. It lets the server tell devices about new changes
   the moment they are pushed.
 
@@ -171,23 +171,49 @@ curl -fsSL https://raw.githubusercontent.com/dhruvasagar/dropgitbox/main/install
 
 | Option | Effect |
 | --- | --- |
-| `--server [--public-url URL]` | Set up this machine as a server node (Linux with systemd, as root) |
-| `--service` | Install and start the per-user sync daemon on a device: a systemd user unit on Linux, a launchd agent on macOS |
+| `--server [--public-url URL]` | Set up this machine as a server node: installs, then runs `dropgitbox service install server` (Linux with systemd, as root) |
+| `--service` | On a device: installs, then runs `dropgitbox service install client`, the per-user sync daemon (a systemd user unit on Linux, a launchd agent on macOS) |
 | `--version vX.Y.Z` | Install a specific release |
 | `--bin-dir DIR` | Install the binary somewhere else (default: `/usr/local/bin` as root, `~/.local/bin` otherwise) |
 | `--man-dir DIR` | Install the man page somewhere else (default: `share/man/man1` beside the binary's directory) |
 
-With a package, set `public_url` in `/etc/dropgitbox/config.toml`, then:
+With a package, or a binary you installed another way, set up the service
+with:
 
-```sh
-sudo systemctl enable --now dropgitbox-server
-journalctl -u dropgitbox-server -f
+```console
+$ sudo dropgitbox service install server --public-url https://box.example.com
+Wrote /etc/dropgitbox/config.toml
+Wrote /etc/systemd/system/dropgitbox-server.service
+Runs:  /usr/local/bin/dropgitbox server --config /etc/dropgitbox/config.toml
+Enabled and started; it starts at boot.
+Status: dropgitbox service status server
+Log:    journalctl -u dropgitbox-server -f
+Next, register a device: sudo dropgitbox device add NAME
 ```
 
+`service install server` (which `install.sh --server` also runs):
+
+- writes `/etc/dropgitbox/config.toml` from the packaged template if it
+  doesn't exist yet, readable by the sandboxed service (mode 0644). An
+  existing file is kept. `--public-url` sets `server.public_url` in it.
+  The global `--config FILE` uses another config file instead;
+- writes `/etc/systemd/system/dropgitbox-server.service`, running this
+  binary as `dropgitbox server --config /etc/dropgitbox/config.toml`. With
+  the package's binary, `/usr/bin/dropgitbox`, and the default config, it
+  enables the unit the package ships instead;
+- enables it, so it starts at boot, and (re)starts it. Running it again
+  updates the service; `--no-start` enables it without starting it.
+
+It must run as root, on Linux with systemd. The binary must not be in a
+home directory (`/home`, `/root`): the service's sandbox hides those, so
+install it to `/usr/local/bin` first. On macOS, run `dropgitbox server` in
+the foreground instead.
+
 The service runs as an unprivileged, sandboxed system user, and keeps all
-data in `/var/lib/dropgitbox`: one bare git repository per folder, plus
+data in `/var/lib/dropgitbox`: one bare git repository per repo, plus
 `devices.json`, the device registry, which holds only token hashes. To back
-up the server, back up that directory.
+up the server, back up that directory. [Running the server](server.md#running-it)
+covers starting, stopping and restarting it.
 
 ## 3. Add devices
 
@@ -198,8 +224,10 @@ sudo dropgitbox device add laptop
 ```
 
 On the device, install dropgitbox, then `dropgitbox join` with the invite,
-`dropgitbox setup` for each folder, and enable the sync daemon. See
-[using a device](devices.md), and [running the server](server.md#managing-devices)
+`dropgitbox repo add NAME DIR` for each repo, and
+`dropgitbox service install client` to run the sync daemon in the
+background. [Setting up a device](client-setup.md)
+goes through it step by step. See [running the server](server.md#managing-devices)
 for listing, rotating and revoking devices.
 
 ## 4. Hardening a public server
@@ -267,4 +295,4 @@ that have gone quiet.
 
 Backups, monitoring, upgrades and device management are covered in
 [running the server](server.md). On the devices, see
-[using a device](devices.md) and [notifications and status](notifications.md).
+[setting up a device](client-setup.md), [using a device](devices.md) and [notifications and status](notifications.md).

@@ -111,13 +111,13 @@ type SetupOptions struct {
 // is already on the server.
 func Setup(ctx context.Context, opts SetupOptions) (*Syncer, error) {
 	if opts.Server == "" || opts.Repo == "" || opts.Dir == "" {
-		return nil, errors.New("setup: server, repo and dir are required")
+		return nil, errors.New("server, repo and dir are required")
 	}
 	if !server.ValidRepoName(opts.Repo) {
-		return nil, fmt.Errorf("setup: invalid repository name %q", opts.Repo)
+		return nil, fmt.Errorf("invalid repo name %q", opts.Repo)
 	}
 	if _, err := url.ParseRequestURI(opts.Server); err != nil {
-		return nil, fmt.Errorf("setup: invalid server URL: %w", err)
+		return nil, fmt.Errorf("invalid server URL: %w", err)
 	}
 	dir, err := filepath.Abs(opts.Dir)
 	if err != nil {
@@ -148,7 +148,7 @@ func Setup(ctx context.Context, opts SetupOptions) (*Syncer, error) {
 	} else if err != nil {
 		return nil, err
 	} else if top, err := g.Run(ctx, "rev-parse", "--show-toplevel"); err != nil || !samePath(top, dir) {
-		return nil, fmt.Errorf("setup: %s must be the root of its git repository", dir)
+		return nil, fmt.Errorf("%s must be the root of its git repository", dir)
 	}
 
 	if err := configureLocal(ctx, g, cfg, !opts.TokenFromConfig); err != nil {
@@ -229,7 +229,7 @@ func configureLocal(ctx context.Context, g *gitx.Repo, cfg Config, storeToken bo
 }
 
 // ErrNotSetUp is returned by Load for a folder that has not been set up.
-var ErrNotSetUp = errors.New("not a dropgitbox folder (run `dropgitbox setup` first)")
+var ErrNotSetUp = errors.New("not a dropgitbox repo (run `dropgitbox repo add` first)")
 
 // LoadOptions configures Load.
 type LoadOptions struct {
@@ -284,7 +284,7 @@ func Load(dir string, opts LoadOptions) (*Syncer, error) {
 	}
 
 	g.Env = cfg.gitEnv()
-	return &Syncer{cfg: cfg, git: g, gitDir: gitDir, log: log.With("folder", top)}, nil
+	return &Syncer{cfg: cfg, git: g, gitDir: gitDir, log: log.With("dir", top)}, nil
 }
 
 // createRemoteRepo asks the server to create the repository (idempotent).
