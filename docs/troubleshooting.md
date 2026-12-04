@@ -26,6 +26,8 @@ on the server), or run the daemon in a terminal:
 
 | Message | Cause and fix |
 | --- | --- |
+| `git is too old: GIT is git X, and dropgitbox needs git 2.28 or newer` | See [upgrading git](#upgrading-git) |
+| `the push was rejected as too large (HTTP 413)` | A reverse proxy in front of the server limits request sizes. With nginx, set `client_max_body_size 0;` in the server block for dropgitbox and reload nginx |
 | `no server configured: run dropgitbox join INVITE first` | This device hasn't joined a server, or uses another config file. Run `join`, or check `dropgitbox config` |
 | `not a dropgitbox repo (run dropgitbox repo add first)` | The current directory isn't in a synced repo's directory. `cd` into one, or pass `--dir` |
 | `a dropgitbox daemon is already running (pid N)` | Only one daemon runs per user; the service is probably running already. Use `dropgitbox status`, or `dropgitbox service stop client` first |
@@ -55,6 +57,23 @@ on the server), or run the daemon in a terminal:
 | `no desktop notification mechanism found` | No desktop session, or `notify-send` isn't installed (`libnotify-bin` on Debian and Ubuntu). Other notification channels still work |
 | `config FILE: unknown setting(s): ...` | A typo in the config. Compare with [configuration](configuration.md) |
 
+## Upgrading git
+
+Every machine needs git 2.28 or newer, the server node too. `git --version`
+shows yours; the error names the git it found, which matters when several
+are installed (the services see the PATH they were installed with).
+
+| System | How |
+| --- | --- |
+| Ubuntu 20.04 or older | The git maintainers' PPA: `sudo add-apt-repository ppa:git-core/ppa && sudo apt update && sudo apt install git`. Or upgrade Ubuntu: 22.04 has git 2.34 |
+| Debian 10 or older | Install git from backports, or upgrade Debian: 11 has git 2.30 |
+| RHEL, CentOS, Rocky or Alma 7 | Upgrade the OS: 8 and later have git 2.39 or newer in their updates |
+| Amazon Linux | `sudo yum update git` (or `dnf`): its git is new enough |
+| macOS | `xcode-select --install` for Apple's git, or `brew install git` |
+
+Then run the command again. A service needs a restart to see the new git:
+`dropgitbox service restart client`, or `sudo dropgitbox service restart server`.
+
 ## Device states
 
 | `status` shows | Cause and fix |
@@ -68,6 +87,7 @@ on the server), or run the daemon in a terminal:
 
 | Symptom | Cause and fix |
 | --- | --- |
+| `server: git is too old: ...` at startup | See [upgrading git](#upgrading-git), then `sudo dropgitbox service restart server` |
 | `device add` warns that the URL `did not answer` | `public_url` doesn't reach this server from here: wrong host or port, or the proxy isn't forwarding. The invite was still made; fix `public_url`, then `device rotate NAME` |
 | `server.public_url is not set` at startup | Set it in the config: invites need it |
 | `device already exists` | Use `device rotate NAME` for a new invite, or `revoke` it first |
@@ -82,5 +102,6 @@ on the server), or run the daemon in a terminal:
 | HTTP 429 `too many failed authentication attempts` | That address presented 20 bad tokens in 5 minutes and is blocked for 15. Fix the client's token; the block lifts by itself |
 | Large pushes fail behind Cloudflare | Cloudflare limits request bodies (100 MB on the free plan). Use another way to reach the server for large files; see [deployment](deployment.md#d-cloudflare-tunnel) |
 | Pushes fail behind nginx with `413` | Set `client_max_body_size 0;` |
+| Pushes over 1 MB fail with `HTTP 400` | Servers before v0.3.0 couldn't receive a push that git sends in chunks, which it does above 1 MB. Upgrade the server. Until then, behind nginx, remove `proxy_request_buffering off;` so nginx sends the push whole |
 | Devices only sync every few minutes | The proxy buffers the event stream. Disable buffering for it (`proxy_buffering off` in nginx, `flush_interval -1` in Caddy) |
 | All clients show the proxy's address in the log | Add the proxy to `server.trusted_proxies`; see [security](security.md#real-client-addresses) |

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dhruvasagar/dropgitbox/internal/gitx"
@@ -105,6 +106,9 @@ type SetupOptions struct {
 	Logger          *slog.Logger
 }
 
+// checkGit checks git's version, once per process.
+var checkGit = sync.OnceValue(func() error { return gitx.CheckVersion(context.Background()) })
+
 // Setup turns Dir into a synced folder: it creates the repository on the
 // server if needed, initialises (or adopts) a local git repo, and performs
 // the first sync. Existing files in Dir are kept and merged with whatever
@@ -129,6 +133,9 @@ func Setup(ctx context.Context, opts SetupOptions) (*Syncer, error) {
 	cfg := Config{Dir: dir, Server: strings.TrimRight(opts.Server, "/"), Repo: opts.Repo, Token: opts.Token, Device: opts.Device}
 
 	// Before creating anything, here or on the server.
+	if err := checkGit(); err != nil {
+		return nil, err
+	}
 	if err := CheckNesting(ctx, dir); err != nil {
 		return nil, err
 	}
@@ -242,6 +249,9 @@ type LoadOptions struct {
 // Load opens an already set-up synced folder at (or above) dir.
 func Load(dir string, opts LoadOptions) (*Syncer, error) {
 	ctx := context.Background()
+	if err := checkGit(); err != nil {
+		return nil, err
+	}
 	log := opts.Logger
 	if log == nil {
 		log = slog.Default()

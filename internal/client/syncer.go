@@ -44,6 +44,11 @@ func network(err error, repo string) error {
 				"Remove it from [[repos]] in the config, or restore it on the server and restart the daemon",
 				repo, ErrRepoGone)
 		}
+		if strings.Contains(msg, "returned error: 413") {
+			return errors.New("the push was rejected as too large (HTTP 413): a reverse proxy in front of " +
+				"the server limits the size of requests. With nginx, set `client_max_body_size 0;` in the " +
+				"server block for dropgitbox, and reload nginx")
+		}
 	}
 	return err
 }

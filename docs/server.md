@@ -66,6 +66,7 @@ Everything lives in the data directory:
 | `devices.json` | Registered devices, with SHA-256 hashes of their tokens (never the tokens) |
 | `activity.json` | When each device was last seen, and its last reported state per repo |
 | `trash/` | Repos removed with [`repo delete`](#deleting-a-repo), until you delete them for good |
+| `tmp/` | Pushes while they are being received; emptied when the server starts |
 
 To back up the server, back up this directory. Git's files don't change
 once written, so a backup taken while the server runs is usable; for an

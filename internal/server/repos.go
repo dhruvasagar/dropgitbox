@@ -12,6 +12,10 @@ import (
 // moved to.
 const TrashDir = "trash"
 
+// TmpDir is the directory in the data directory that holds pushes while
+// they are received (see spool). The server empties it when it starts.
+const TmpDir = "tmp"
+
 // ErrNoSuchRepo is returned for a repo that isn't in the data directory.
 var ErrNoSuchRepo = errors.New("no such repo")
 

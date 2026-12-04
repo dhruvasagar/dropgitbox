@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/cgi"
@@ -132,6 +133,14 @@ func New(opts Options) (*Server, error) {
 		opts.ActivityFlush = 5 * time.Second
 	}
 
+	// Pushes being received when the server last stopped.
+	if err := os.RemoveAll(filepath.Join(dataDir, TmpDir)); err != nil {
+		return nil, fmt.Errorf("server: emptying %s: %w", filepath.Join(dataDir, TmpDir), err)
+	}
+
+	if err := gitx.CheckVersion(context.Background()); err != nil {
+		return nil, fmt.Errorf("server: %w", err)
+	}
 	execPath, err := (&gitx.Repo{}).Run(context.Background(), "--exec-path")
 	if err != nil {
 		return nil, fmt.Errorf("server: locating git: %w", err)
@@ -476,6 +485,20 @@ func (s *Server) git(w http.ResponseWriter, r *http.Request) {
 	backend := *s.backend
 	backend.Env = append(slices.Clone(s.backend.Env), "REMOTE_USER="+device)
 
+	// git sends a request body bigger than its http.postBuffer (1 MiB by
+	// default) chunked, without a length, and so do proxies that stream
+	// requests; CGI needs the length up front.
+	if r.ContentLength < 0 {
+		spooled, cleanup, err := s.spool(r)
+		if err != nil {
+			s.log.Error("receiving request", "repo", name, "device", device, "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		defer cleanup()
+		r = spooled
+	}
+
 	before, _ := s.head(r.Context(), name)
 	backend.ServeHTTP(w, r)
 
@@ -494,6 +517,38 @@ func (s *Server) git(w http.ResponseWriter, r *http.Request) {
 			s.hub.publish(Event{Repo: name, Head: after})
 		}
 	}
+}
+
+// spool copies the body of r, whose length isn't known, to a file in the
+// data directory's tmp directory (pushes can be larger than memory, or than
+// a tmpfs /tmp). It returns a copy of r that reads the file and has its
+// length set, and a function that removes the file.
+func (s *Server) spool(r *http.Request) (*http.Request, func(), error) {
+	dir := filepath.Join(s.dataDir, TmpDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, nil, err
+	}
+	f, err := os.CreateTemp(dir, "request-*")
+	if err != nil {
+		return nil, nil, err
+	}
+	cleanup := func() {
+		_ = f.Close()
+		_ = os.Remove(f.Name())
+	}
+	n, err := io.Copy(f, r.Body)
+	if err == nil {
+		_, err = f.Seek(0, io.SeekStart)
+	}
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	spooled := r.Clone(r.Context())
+	spooled.Body = f
+	spooled.ContentLength = n
+	spooled.TransferEncoding = nil
+	return spooled, cleanup, nil
 }
 
 // events streams push notifications for a repository as Server-Sent

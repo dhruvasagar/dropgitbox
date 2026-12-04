@@ -2,6 +2,7 @@ package client_test
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"log/slog"
@@ -842,4 +843,61 @@ func TestDeletedRepoStopsSyncing(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustSync(t, s)
+}
+
+// git sends a push bigger than http.postBuffer (1 MiB) with chunked
+// transfer encoding, which CGI can't take as it is.
+func TestLargePushIsSynced(t *testing.T) {
+	isolateGit(t)
+	dataDir := t.TempDir()
+	srv, err := server.New(server.Options{DataDir: dataDir, Token: token, Logger: quiet})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	laptop := setup(t, ts, "laptop")
+	big := make([]byte, 3<<20) // random, so it doesn't compress below 1 MiB
+	if _, err := rand.Read(big); err != nil {
+		t.Fatal(err)
+	}
+	write(t, laptop, "big.bin", string(big))
+	mustSync(t, laptop)
+
+	desktop := setup(t, ts, "desktop")
+	if got := read(t, desktop, "big.bin"); got != string(big) {
+		t.Fatalf("big.bin differs on the desktop (%d bytes, want %d)", len(got), len(big))
+	}
+	// The pushes were spooled to the data directory, and removed after.
+	if left, _ := os.ReadDir(filepath.Join(dataDir, server.TmpDir)); len(left) != 0 {
+		t.Fatalf("%d spooled request(s) left in %s", len(left), server.TmpDir)
+	}
+}
+
+// A reverse proxy that limits request sizes (nginx's default is 1 MiB)
+// answers 413; the error should say what to change.
+func TestPushTooLargeIsExplained(t *testing.T) {
+	isolateGit(t)
+	srv, err := server.New(server.Options{DataDir: t.TempDir(), Token: token, Logger: quiet})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := srv.Handler()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/git-receive-pack") {
+			http.Error(w, "413 Request Entity Too Large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		h.ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err = setupErr(ts, dir, "docs")
+	if err == nil || !strings.Contains(err.Error(), "too large") || !strings.Contains(err.Error(), "client_max_body_size") {
+		t.Fatalf("want an explanation of the 413, got %v", err)
+	}
 }
